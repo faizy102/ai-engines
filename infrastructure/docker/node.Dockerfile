@@ -58,6 +58,8 @@ WORKDIR /app
 COPY --from=build-server --chown=node:node /out/api/node_modules ./node_modules
 COPY --from=build-server --chown=node:node /repo/apps/api/package.json ./
 COPY --from=build-server --chown=node:node /repo/apps/api/dist ./dist
+# The benchmark CLI writes its JSON reports here (mount a volume to keep them).
+RUN mkdir -p /app/benchmark-results && chown node:node /app/benchmark-results
 USER node
 EXPOSE 4000
 # CLIs: node dist/cli/create-admin.js, node dist/cli/benchmark.js
