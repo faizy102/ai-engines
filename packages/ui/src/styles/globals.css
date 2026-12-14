@@ -1,0 +1,214 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * XY AI design tokens. Neutral zinc surfaces with an indigo/violet accent.
+ * All colors are OKLCH so light and dark themes keep perceptual contrast.
+ */
+:root {
+  --radius: 0.5rem;
+
+  --background: oklch(0.992 0.002 286);
+  --foreground: oklch(0.21 0.006 286);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.006 286);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.006 286);
+  --primary: oklch(0.511 0.23 277);
+  --primary-foreground: oklch(0.985 0.002 286);
+  --secondary: oklch(0.967 0.003 286);
+  --secondary-foreground: oklch(0.21 0.006 286);
+  --muted: oklch(0.967 0.003 286);
+  --muted-foreground: oklch(0.52 0.014 286);
+  --accent: oklch(0.955 0.018 280);
+  --accent-foreground: oklch(0.3 0.09 277);
+  --destructive: oklch(0.577 0.215 27);
+  --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.6 0.15 155);
+  --warning: oklch(0.72 0.16 70);
+  --border: oklch(0.922 0.004 286);
+  --input: oklch(0.905 0.005 286);
+  --ring: oklch(0.585 0.2 277);
+
+  /* Categorical chart series in fixed order (validated: CVD and normal-vision separation, 3:1 contrast).
+     Only two slots: no chart here plots more than two categorical series. Failures use --destructive. */
+  --chart-1: oklch(0.55 0.2 277);
+  --chart-2: oklch(0.6 0.12 195);
+  --chart-grid: oklch(0.922 0.004 286);
+
+  --sidebar: oklch(0.982 0.002 286);
+  --sidebar-foreground: oklch(0.3 0.008 286);
+  --sidebar-accent: oklch(0.948 0.006 286);
+  --sidebar-accent-foreground: oklch(0.21 0.006 286);
+  --sidebar-border: oklch(0.922 0.004 286);
+
+  /* Code highlighting (highlight.js token classes) */
+  --code-bg: oklch(0.975 0.003 286);
+  --hl-keyword: oklch(0.5 0.2 300);
+  --hl-string: oklch(0.52 0.13 150);
+  --hl-number: oklch(0.55 0.15 50);
+  --hl-comment: oklch(0.6 0.01 286);
+  --hl-title: oklch(0.5 0.17 260);
+  --hl-attr: oklch(0.55 0.14 30);
+  --hl-builtin: oklch(0.52 0.13 200);
+}
+
+.dark {
+  --background: oklch(0.155 0.004 286);
+  --foreground: oklch(0.965 0.003 286);
+  --card: oklch(0.185 0.005 286);
+  --card-foreground: oklch(0.965 0.003 286);
+  --popover: oklch(0.2 0.006 286);
+  --popover-foreground: oklch(0.965 0.003 286);
+  --primary: oklch(0.673 0.182 277);
+  --primary-foreground: oklch(0.155 0.004 286);
+  --secondary: oklch(0.245 0.006 286);
+  --secondary-foreground: oklch(0.965 0.003 286);
+  --muted: oklch(0.235 0.006 286);
+  --muted-foreground: oklch(0.7 0.012 286);
+  --accent: oklch(0.27 0.04 280);
+  --accent-foreground: oklch(0.93 0.03 280);
+  --destructive: oklch(0.66 0.2 22);
+  --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.7 0.15 155);
+  --warning: oklch(0.8 0.15 75);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
+  --ring: oklch(0.673 0.182 277);
+
+  --chart-1: oklch(0.66 0.17 277);
+  --chart-2: oklch(0.7 0.12 195);
+  --chart-grid: oklch(1 0 0 / 8%);
+
+  --sidebar: oklch(0.17 0.005 286);
+  --sidebar-foreground: oklch(0.85 0.006 286);
+  --sidebar-accent: oklch(0.24 0.007 286);
+  --sidebar-accent-foreground: oklch(0.97 0.003 286);
+  --sidebar-border: oklch(1 0 0 / 8%);
+
+  --code-bg: oklch(0.2 0.006 286);
+  --hl-keyword: oklch(0.75 0.15 300);
+  --hl-string: oklch(0.78 0.13 150);
+  --hl-number: oklch(0.8 0.12 60);
+  --hl-comment: oklch(0.6 0.01 286);
+  --hl-title: oklch(0.76 0.13 260);
+  --hl-attr: oklch(0.78 0.12 40);
+  --hl-builtin: oklch(0.78 0.11 200);
+}
+
+@theme inline {
+  --font-sans: var(--font-geist, ui-sans-serif), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-code: var(--code-bg);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 22%, transparent);
+  }
+}
+
+/* highlight.js token colors, theme-aware through CSS variables. */
+.hljs {
+  color: var(--foreground);
+  background: transparent;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-meta .hljs-keyword,
+.hljs-doctag,
+.hljs-section {
+  color: var(--hl-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-template-tag,
+.hljs-template-variable {
+  color: var(--hl-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--hl-number);
+}
+.hljs-comment,
+.hljs-quote,
+.hljs-deletion {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.class_,
+.hljs-name {
+  color: var(--hl-title);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-variable,
+.hljs-params {
+  color: var(--hl-attr);
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-meta,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--hl-builtin);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
+}

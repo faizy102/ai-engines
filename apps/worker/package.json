@@ -1,0 +1,36 @@
+{
+  "name": "@xy/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/main.ts",
+    "build": "node build.mjs",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@xy/ai-core": "workspace:*",
+    "@xy/ai-providers": "workspace:*",
+    "@xy/authentication": "workspace:*",
+    "@xy/database": "workspace:*",
+    "@xy/platform": "workspace:*",
+    "@xy/shared": "workspace:*",
+    "bullmq": "^6.7.14",
+    "dotenv": "^18.0.10",
+    "ioredis": "^5.11.1",
+    "jose": "^6.3.1",
+    "pg": "^8.16.3",
+    "pino": "^10.4.0",
+    "undici": "^7.30.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16"
+  }
+}

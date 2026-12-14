@@ -1,0 +1,465 @@
+// XY AI — Phase 1 schema.
+// Conventions:
+//  * UUIDv7 primary keys (time-ordered, index friendly, safe to expose).
+//  * snake_case tables and columns; timestamptz(3) everywhere.
+//  * Every tenant-owned row carries organization_id, and every tenant-scoped query filters on it.
+//  * Later-phase tables (agents, knowledge bases, tools, workflows, billing) are designed in docs/DATABASE.md
+//    and arrive with their phase's migration.
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  moduleFormat    = "esm"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [pg_trgm, vector]
+}
+
+// ---------------------------------------------------------------------------
+// Enums (mirrored in packages/shared/src/enums.ts)
+// ---------------------------------------------------------------------------
+
+enum PlatformRole {
+  USER
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  AGENT_MANAGER
+  MEMBER
+  VIEWER
+}
+
+enum ProviderType {
+  OLLAMA
+  OPENAI
+  ANTHROPIC
+  GEMINI
+  DEEPSEEK
+  OPENROUTER
+  VLLM
+  OPENAI_COMPATIBLE
+}
+
+enum ProviderHealth {
+  UNKNOWN
+  HEALTHY
+  DEGRADED
+  DOWN
+}
+
+enum ModelStatus {
+  AVAILABLE
+  NOT_INSTALLED
+  UNAVAILABLE
+}
+
+enum MessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+  TOOL
+}
+
+enum GenerationStatus {
+  QUEUED
+  PREPARING_CONTEXT
+  SEARCHING_KNOWLEDGE
+  PROCESSING
+  EXECUTING_TOOL
+  GENERATING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum UsageKind {
+  CHAT
+  EMBEDDING
+}
+
+enum UsageStatus {
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum RequestSource {
+  DASHBOARD
+  API
+}
+
+enum AuditActorType {
+  USER
+  API_KEY
+  SYSTEM
+}
+
+// ---------------------------------------------------------------------------
+// Identity & tenancy
+// ---------------------------------------------------------------------------
+
+model User {
+  id                       String       @id @default(uuid(7)) @db.Uuid
+  email                    String       @unique @db.VarChar(254)
+  name                     String       @db.VarChar(100)
+  passwordHash             String       @map("password_hash")
+  platformRole             PlatformRole @default(USER) @map("platform_role")
+  status                   UserStatus   @default(ACTIVE)
+  lastActiveOrganizationId String?      @map("last_active_organization_id") @db.Uuid
+  lastLoginAt              DateTime?    @map("last_login_at") @db.Timestamptz(3)
+  passwordChangedAt        DateTime?    @map("password_changed_at") @db.Timestamptz(3)
+  createdAt                DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships        OrganizationMember[]
+  refreshTokens      RefreshToken[]
+  conversations      Conversation[]
+  invitationsSent    Invitation[]         @relation("InvitationInviter")
+  apiKeysCreated     ApiKey[]             @relation("ApiKeyCreator")
+  usageRecords       UsageRecord[]
+  auditLogs          AuditLog[]
+  settingsUpdated    SystemSetting[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// All tokens issued from one login share a family; reuse of a rotated token revokes the family.
+  familyId  String    @map("family_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  userAgent String?   @map("user_agent") @db.VarChar(500)
+  ipAddress String?   @map("ip_address") @db.VarChar(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Organization {
+  id                        String   @id @default(uuid(7)) @db.Uuid
+  name                      String   @db.VarChar(100)
+  slug                      String   @unique @db.VarChar(64)
+  /// Confidential data never leaves self-hosted providers unless this is true.
+  allowExternalProviders    Boolean  @default(false) @map("allow_external_providers")
+  defaultModelId            String?  @map("default_model_id") @db.Uuid
+  conversationRetentionDays Int?     @map("conversation_retention_days")
+  /// Rows created by the development seed script. Never set by the application itself.
+  isSeedData                Boolean  @default(false) @map("is_seed_data")
+  createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  defaultModel  AiModel?             @relation("OrganizationDefaultModel", fields: [defaultModelId], references: [id], onDelete: SetNull)
+  members       OrganizationMember[]
+  invitations   Invitation[]
+  providers     AiProvider[]
+  models        AiModel[]            @relation("OrganizationModels")
+  conversations Conversation[]
+  messages      Message[]
+  apiKeys       ApiKey[]
+  usageRecords  UsageRecord[]
+  auditLogs     AuditLog[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  role           OrgRole
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model Invitation {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  email          String    @db.VarChar(254)
+  role           OrgRole
+  tokenHash      String    @unique @map("token_hash") @db.VarChar(64)
+  invitedById    String?   @map("invited_by_id") @db.Uuid
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt     DateTime? @map("accepted_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation("InvitationInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, email])
+  @@map("invitations")
+}
+
+// ---------------------------------------------------------------------------
+// AI providers & models
+// ---------------------------------------------------------------------------
+
+model AiProvider {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  /// NULL = platform provider (managed by super admins, available to every organization).
+  organizationId    String?        @map("organization_id") @db.Uuid
+  name              String         @db.VarChar(80)
+  type              ProviderType
+  baseUrl           String         @map("base_url") @db.VarChar(500)
+  /// AES-256-GCM ciphertext (see packages/authentication/src/encryption.ts).
+  encryptedApiKey   String?        @map("encrypted_api_key")
+  apiKeyHint        String?        @map("api_key_hint") @db.VarChar(8)
+  /// Encrypted JSON object of extra request headers (may contain secrets).
+  encryptedHeaders  String?        @map("encrypted_headers")
+  isEnabled         Boolean        @default(true) @map("is_enabled")
+  isSelfHosted      Boolean        @map("is_self_hosted")
+  usesHostPool      Boolean        @default(false) @map("uses_host_pool")
+  timeoutMs         Int            @default(120000) @map("timeout_ms")
+  maxConcurrency    Int            @default(1) @map("max_concurrency")
+  defaultModelId    String?        @map("default_model_id") @db.Uuid
+  fallbackModelId   String?        @map("fallback_model_id") @db.Uuid
+  healthStatus      ProviderHealth @default(UNKNOWN) @map("health_status")
+  lastHealthCheckAt DateTime?      @map("last_health_check_at") @db.Timestamptz(3)
+  lastHealthError   String?        @map("last_health_error") @db.VarChar(500)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization  Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  models        AiModel[]     @relation("ProviderModels")
+  defaultModel  AiModel?      @relation("ProviderDefaultModel", fields: [defaultModelId], references: [id], onDelete: SetNull)
+  fallbackModel AiModel?      @relation("ProviderFallbackModel", fields: [fallbackModelId], references: [id], onDelete: SetNull)
+  usageRecords  UsageRecord[]
+
+  @@index([organizationId])
+  @@map("ai_providers")
+}
+
+model AiModel {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  providerId      String      @map("provider_id") @db.Uuid
+  /// Denormalized from the provider so tenant filters and alias lookups need no join.
+  organizationId  String?     @map("organization_id") @db.Uuid
+  /// The provider's own model identifier, e.g. "qwen3.5:4b".
+  name            String      @db.VarChar(200)
+  /// The name API clients pass as `model`. Unique per scope (enforced by the application).
+  alias           String      @db.VarChar(120)
+  displayName     String      @map("display_name") @db.VarChar(120)
+  capabilities    String[]
+  contextWindow   Int         @default(8192) @map("context_window")
+  maxOutputTokens Int         @default(2048) @map("max_output_tokens")
+  isEnabled       Boolean     @default(true) @map("is_enabled")
+  status          ModelStatus @default(AVAILABLE)
+  sizeBytes       BigInt?     @map("size_bytes")
+  inputCostPer1M  Decimal?    @map("input_cost_per_1m") @db.Decimal(12, 6)
+  outputCostPer1M Decimal?    @map("output_cost_per_1m") @db.Decimal(12, 6)
+  fallbackModelId String?     @map("fallback_model_id") @db.Uuid
+  /// { reasoning: boolean, keepAlive: string | null, temperature: number | null }
+  settings        Json        @default("{}")
+  /// Provider-reported metadata (family, parameter size, quantization...).
+  details         Json        @default("{}")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  provider          AiProvider     @relation("ProviderModels", fields: [providerId], references: [id], onDelete: Cascade)
+  organization      Organization?  @relation("OrganizationModels", fields: [organizationId], references: [id], onDelete: Cascade)
+  fallbackModel     AiModel?       @relation("ModelFallback", fields: [fallbackModelId], references: [id], onDelete: SetNull)
+  fallbackFor       AiModel[]      @relation("ModelFallback")
+  providerDefaults  AiProvider[]   @relation("ProviderDefaultModel")
+  providerFallbacks AiProvider[]   @relation("ProviderFallbackModel")
+  orgDefaults       Organization[] @relation("OrganizationDefaultModel")
+  conversations     Conversation[]
+  messages          Message[]
+  usageRecords      UsageRecord[]
+
+  @@unique([providerId, name])
+  @@index([organizationId])
+  @@index([alias])
+  @@map("ai_models")
+}
+
+// ---------------------------------------------------------------------------
+// Conversations
+// ---------------------------------------------------------------------------
+
+model Conversation {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  title          String    @db.VarChar(200)
+  isPinned       Boolean   @default(false) @map("is_pinned")
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  modelId        String?   @map("model_id") @db.Uuid
+  lastMessageAt  DateTime  @default(now()) @map("last_message_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  model        AiModel?     @relation(fields: [modelId], references: [id], onDelete: SetNull)
+  messages     Message[]
+
+  @@index([organizationId, userId, lastMessageAt(sort: Desc)])
+  @@index([lastMessageAt])
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "conversations_title_trgm_idx")
+  @@map("conversations")
+}
+
+model Message {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  conversationId  String            @map("conversation_id") @db.Uuid
+  organizationId  String            @map("organization_id") @db.Uuid
+  role            MessageRole
+  content         String            @db.Text
+  reasoning       String?           @db.Text
+  status          GenerationStatus?
+  errorCode       String?           @map("error_code") @db.VarChar(64)
+  errorMessage    String?           @map("error_message") @db.VarChar(1000)
+  modelId         String?           @map("model_id") @db.Uuid
+  modelName       String?           @map("model_name") @db.VarChar(200)
+  inputTokens     Int?              @map("input_tokens")
+  outputTokens    Int?              @map("output_tokens")
+  ttftMs          Int?              @map("ttft_ms")
+  durationMs      Int?              @map("duration_ms")
+  tokensPerSecond Float?            @map("tokens_per_second")
+  feedback        Int?              @db.SmallInt
+  feedbackComment String?           @map("feedback_comment") @db.VarChar(2000)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  model        AiModel?     @relation(fields: [modelId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([organizationId, status])
+  @@index([content(ops: raw("gin_trgm_ops"))], type: Gin, map: "messages_content_trgm_idx")
+  @@map("messages")
+}
+
+// ---------------------------------------------------------------------------
+// API access, usage & audit
+// ---------------------------------------------------------------------------
+
+model ApiKey {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  prefix         String    @db.VarChar(32)
+  /// HMAC-SHA256(secret, API_KEY_PEPPER) as hex. The secret itself is never stored.
+  keyHash        String    @unique @map("key_hash") @db.VarChar(64)
+  scopes         String[]
+  createdById    String?   @map("created_by_id") @db.Uuid
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?         @relation("ApiKeyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  usageRecords UsageRecord[]
+  auditLogs    AuditLog[]
+
+  @@index([organizationId])
+  @@map("api_keys")
+}
+
+/// Append-only usage ledger. (organization_id, idempotency_key) is unique, so a retried or
+/// replayed request can never be counted twice.
+model UsageRecord {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  idempotencyKey   String         @map("idempotency_key") @db.VarChar(128)
+  kind             UsageKind
+  source           RequestSource
+  status           UsageStatus
+  userId           String?        @map("user_id") @db.Uuid
+  apiKeyId         String?        @map("api_key_id") @db.Uuid
+  conversationId   String?        @map("conversation_id") @db.Uuid
+  messageId        String?        @map("message_id") @db.Uuid
+  providerId       String?        @map("provider_id") @db.Uuid
+  modelId          String?        @map("model_id") @db.Uuid
+  providerType     ProviderType?  @map("provider_type")
+  providerName     String?        @map("provider_name") @db.VarChar(80)
+  modelName        String         @map("model_name") @db.VarChar(200)
+  inputTokens      Int            @default(0) @map("input_tokens")
+  outputTokens     Int            @default(0) @map("output_tokens")
+  queueWaitMs      Int?           @map("queue_wait_ms")
+  ttftMs           Int?           @map("ttft_ms")
+  durationMs       Int?           @map("duration_ms")
+  tokensPerSecond  Float?         @map("tokens_per_second")
+  estimatedCostUsd Decimal        @default(0) @map("estimated_cost_usd") @db.Decimal(14, 6)
+  errorCode        String?        @map("error_code") @db.VarChar(64)
+  errorMessage     String?        @map("error_message") @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  apiKey       ApiKey?      @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  provider     AiProvider?  @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  model        AiModel?     @relation(fields: [modelId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([createdAt])
+  @@map("usage_records")
+}
+
+model AuditLog {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  /// NULL for platform-level events.
+  organizationId String?        @map("organization_id") @db.Uuid
+  actorType      AuditActorType @map("actor_type")
+  actorUserId    String?        @map("actor_user_id") @db.Uuid
+  actorApiKeyId  String?        @map("actor_api_key_id") @db.Uuid
+  action         String         @db.VarChar(100)
+  targetType     String?        @map("target_type") @db.VarChar(50)
+  targetId       String?        @map("target_id") @db.VarChar(64)
+  metadata       Json           @default("{}")
+  ipAddress      String?        @map("ip_address") @db.VarChar(64)
+  userAgent      String?        @map("user_agent") @db.VarChar(500)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorUser    User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorApiKey  ApiKey?       @relation(fields: [actorApiKeyId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  key         String   @id @db.VarChar(100)
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("system_settings")
+}

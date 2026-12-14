@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/.env
+**/.env.*
+!.env.example
+.git
+docs
+benchmark-results
+packages/database/src/generated

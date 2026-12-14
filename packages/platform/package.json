@@ -1,0 +1,25 @@
+{
+  "name": "@xy/platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-side domain services shared by the API and the worker: configuration, provider runtime, model catalog and routing, usage ledger, job queues.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@xy/ai-core": "workspace:*",
+    "@xy/ai-providers": "workspace:*",
+    "@xy/authentication": "workspace:*",
+    "@xy/database": "workspace:*",
+    "@xy/shared": "workspace:*",
+    "bullmq": "^6.7.14",
+    "dotenv": "^18.0.10",
+    "ioredis": "^5.11.1",
+    "zod": "^4.6.7"
+  }
+}

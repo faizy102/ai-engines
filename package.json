@@ -1,0 +1,33 @@
+{
+  "name": "xy-ai-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @xy/api --filter @xy/worker --filter @xy/web dev",
+    "dev:api": "pnpm --filter @xy/api dev",
+    "dev:web": "pnpm --filter @xy/web dev",
+    "dev:worker": "pnpm --filter @xy/worker dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "test:integration": "pnpm --filter @xy/api test:integration",
+    "db:generate": "pnpm --filter @xy/database generate",
+    "db:migrate": "pnpm --filter @xy/database migrate:dev",
+    "db:deploy": "pnpm --filter @xy/database migrate:deploy",
+    "db:seed": "pnpm --filter @xy/database seed",
+    "admin:create": "pnpm --filter @xy/api admin:create",
+    "benchmark": "pnpm --filter @xy/api benchmark",
+    "infra:dev": "docker compose --profile dev up -d",
+    "infra:down": "docker compose --profile dev down"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "esbuild": "^0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

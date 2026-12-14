@@ -1,0 +1,50 @@
+{
+  "name": "@xy/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/main.ts",
+    "build": "node build.mjs",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --dir src --exclude '**/*.int.test.ts'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "admin:create": "tsx src/cli/create-admin.ts",
+    "benchmark": "tsx src/cli/benchmark.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "@node-rs/argon2": "^2.2.2",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@xy/ai-core": "workspace:*",
+    "@xy/ai-providers": "workspace:*",
+    "@xy/authentication": "workspace:*",
+    "@xy/database": "workspace:*",
+    "@xy/permissions": "workspace:*",
+    "@xy/platform": "workspace:*",
+    "@xy/shared": "workspace:*",
+    "bullmq": "^6.7.14",
+    "dotenv": "^18.0.10",
+    "fastify": "^5.12.9",
+    "fastify-plugin": "^6.0.0",
+    "fastify-type-provider-zod": "^7.0.0",
+    "ioredis": "^5.11.1",
+    "jose": "^6.3.1",
+    "pg": "^8.16.3",
+    "undici": "^7.30.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
+    "pino-pretty": "^13.2.0",
+    "tsx": "^4.23.16"
+  }
+}

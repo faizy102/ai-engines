@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10 blocks dependency lifecycle scripts by default; allow only what we need.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - prisma
+  - esbuild
+  - '@node-rs/argon2'
+  - sharp
+  - unrs-resolver
+
+# Optional native speedups whose install scripts are not needed (prebuilt binaries load at runtime).
+ignoredBuiltDependencies:
+  - msgpackr-extract
