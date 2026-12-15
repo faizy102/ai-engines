@@ -527,10 +527,16 @@ function hasContent(items: ReadonlyArray<string | Span>): boolean {
   return items.some((x) => (typeof x === 'string' ? HAS_LETTER.test(x) : x.kind !== 'tag_open' && x.kind !== 'tag_close'));
 }
 
-/** Engines end a fragment like a sentence ("Hello" → "Guten Tag."): drop a full stop the source run did not have. */
+/**
+ * Fragments come back shaped like sentences ("Hello" → "Guten Tag."): drop a full stop the
+ * source run did not have, and keep a capital the source run started with ("Open the" →
+ * "Ouvrir le", not "ouvrir le"). A capital is never removed (German nouns).
+ */
 function fitRun(source: string, translated: string): string {
-  if (/[.\u3002!?\uff01\uff1f:;,]$/.test(source)) return translated;
-  return translated.replace(/(?<!\.)[.\u3002]$/, '');
+  let out = /[.\u3002!?\uff01\uff1f:;,]$/.test(source) ? translated : translated.replace(/(?<!\.)[.\u3002]$/, '');
+  const first = /^\p{L}/u.exec(source)?.[0];
+  if (first && first !== first.toLowerCase() && /^\p{Ll}/u.test(out)) out = out[0]!.toUpperCase() + out.slice(1);
+  return out;
 }
 
 export interface SplitPlan {

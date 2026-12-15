@@ -338,8 +338,12 @@ exposes it on `127.0.0.1:8100`. Set `TRANSLATE_BASE_URL=http://localhost:8100` i
    the URL is `http://products_staging_translate:8000`.
 3. Sign in as super admin.
    1. Open **Translate → Engines** and install models from the catalog. Start with
-      `Helsinki-NLP/opus-mt-en-de` (about 300 MB download) or `facebook/m2m100_418M` (about 2 GB
-      download, about 500 MB as INT8).
+      `Helsinki-NLP/opus-mt-en-de` (301 MB download, 76 MB installed) or `facebook/m2m100_418M`
+      (1.94 GB download, 474 MB installed).
+      - Converting M2M100 peaks at about 3.2 GB of memory, above the service's 2560 MB limit.
+        Before installing it, raise the `translate` memory limit to 4096 MB and make sure no
+        chat model is loaded in Ollama. Set the limit back to 2560 MB afterwards. OPUS-MT models
+        install within the normal limit.
    2. When the install finishes, review each model's license, tick the acknowledgement and
       enable it.
 4. Optional: in **Providers → Local Ollama**, pull `translategemma:4b`. The worker registers it as an

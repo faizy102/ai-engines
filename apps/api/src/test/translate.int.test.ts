@@ -227,6 +227,18 @@ describe('synchronous MT translation', () => {
     expect(imp.json()).toMatchObject({ imported: 2, updated: 0 });
     const res = await post('/v1/translate', { source_lang: 'en', target_lang: 'de', text: 'Save it in XY Cloud', glossary_id: g.json().id, options: { use_cache: false } });
     expect(res.json().results[0].translation).toBe('Speichern IT IN XY Cloud');
+    // Inline entries for another target language are ignored.
+    const inline = await post('/v1/translate', {
+      source_lang: 'en',
+      target_lang: 'de',
+      text: 'Save the meeting notes',
+      glossary: [
+        { source: 'meeting', target: 'Besprechung', target_lang: 'de' },
+        { source: 'notes', target: 'notas', target_lang: 'es' },
+      ],
+      options: { use_cache: false },
+    });
+    expect(inline.json().results[0].translation).toBe('SAVE THE Besprechung NOTES');
   });
 
   it('rejects duplicate ids and oversize synchronous requests', async () => {

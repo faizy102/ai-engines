@@ -14,6 +14,7 @@
  *   benchmark-results/translate-<ts>-<engine>.comet.jsonl  {src, mt, ref} for COMET
  *     (python -m xy_translate.comet_score --input <file>, see services/translate/README.md)
  *   benchmark-results/translate-<ts>-human-eval.csv  blind side-by-side sheet for raters
+ *   benchmark-results/translate-<ts>-human-eval-key.csv  which engine each letter was (keep it from raters)
  *
  * Automatic metrics are indicators, not quality claims: compare engines on your own content
  * with COMET and human evaluation before choosing one.
@@ -301,20 +302,24 @@ async function main() {
     await fs.writeFile(path.join(outDir, `translate-${ts}-${r.engine.replace(/[^\w.-]+/g, '_')}.comet.jsonl`), lines.join('\n') + '\n');
   }
 
-  // Blind sheet: engine order is shuffled per row; the key maps letters back to engines.
+  // Blind sheet: engine order is shuffled per row (Fisher-Yates). The key that maps letters back
+  // to engines goes to a separate file, so the sheet can be handed to raters as is.
   const letters = results.map((_, k) => String.fromCharCode(65 + k));
-  const header = ['id', 'source', 'reference', ...letters.flatMap((l) => [`output_${l}`, `adequacy_${l} (1-5)`, `fluency_${l} (1-5)`]), 'key'];
-  const rows = items.map((i) => {
-    const order = results.map((_, k) => k).sort(() => Math.random() - 0.5);
-    return [
-      i.id,
-      i.source,
-      i.reference ?? '',
-      ...order.flatMap((k) => [results[k]!.outputs.get(i.id)?.translation ?? '[failed]', '', '']),
-      order.map((k, pos) => `${letters[pos]}=${results[k]!.engine}`).join(' '),
-    ];
-  });
-  await fs.writeFile(path.join(outDir, `translate-${ts}-human-eval.csv`), [header, ...rows].map((r) => r.map((v) => csvField(String(v))).join(',')).join('\r\n') + '\r\n');
+  const header = ['id', 'source', 'reference', ...letters.flatMap((l) => [`output_${l}`, `adequacy_${l} (1-5)`, `fluency_${l} (1-5)`])];
+  const rows: string[][] = [];
+  const keyRows: string[][] = [['id', ...letters]];
+  for (const i of items) {
+    const order = results.map((_, k) => k);
+    for (let k = order.length - 1; k > 0; k--) {
+      const j = Math.floor(Math.random() * (k + 1));
+      [order[k], order[j]] = [order[j]!, order[k]!];
+    }
+    rows.push([i.id, i.source, i.reference ?? '', ...order.flatMap((k) => [results[k]!.outputs.get(i.id)?.translation ?? '[failed]', '', ''])]);
+    keyRows.push([i.id, ...order.map((k) => results[k]!.engine)]);
+  }
+  const toCsvText = (table: string[][]) => table.map((r) => r.map((v) => csvField(String(v))).join(',')).join('\r\n') + '\r\n';
+  await fs.writeFile(path.join(outDir, `translate-${ts}-human-eval.csv`), toCsvText([header, ...rows]));
+  await fs.writeFile(path.join(outDir, `translate-${ts}-human-eval-key.csv`), toCsvText(keyRows));
   console.log(`\nSaved ${summaryFile} (+ COMET inputs and a human-evaluation sheet).`);
 }
 

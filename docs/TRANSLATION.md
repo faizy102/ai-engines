@@ -88,13 +88,27 @@ Everything that must survive translation unchanged becomes a protected span:
 - numbers (only when `protect.numbers` is true), the request's `protect.terms`, and glossary terms
   (below).
 
-**MT** engines get each line separately, with spans replaced by sentinels: `<x1>…</x1>` for a pair
-(both halves share the number) and `<x2/>` for a standalone span. After translation the sentinels
-are matched back and validated. A segment is rejected for a missing, duplicated, unknown, retyped,
-misnested or damaged sentinel. If a line fails, the engine translates only the text between spans,
-run by run, and the spans go back exactly where they were. That always gives valid markup but can
-lose word order across tags, so the result carries an info issue `PLACEHOLDER_FALLBACK` and
-`validation.strategy = "split"`.
+**MT** engines get each sentence separately, with spans replaced by sentinels: `<x1>…</x1>` for a
+pair (both halves share the number) and `<x2/>` for a standalone span.
+- Segments are split at line breaks, then (for CTranslate2 models) into sentences with the
+  source language's sentence rules. The models are trained on single sentences: given several,
+  they drop some, and the service cuts inputs at `MT_MAX_INPUT_TOKENS`. Sentences of fewer than
+  three words stay with the next one ("Dr. Smith…"). Cuts are never made inside a span or an ICU
+  message; a tag pair that spans two sentences becomes two standalone sentinels. Line breaks and
+  the whitespace between sentences are kept exactly, except that no space is put after Chinese and
+  Japanese sentence-final punctuation. TranslateGemma gets whole lines.
+- After translation the sentinels are matched back and validated. A sentence is rejected for a
+  missing, duplicated, unknown, retyped, misnested or damaged sentinel, and for a tag pair that
+  wrapped words in the source but comes back empty (`TAG_EMPTIED`: the engine moved the words out
+  of it, as M2M100 sometimes does).
+- If a sentence fails, the engine translates only the text between spans, run by run, and the
+  spans go back exactly where they were. A full stop the engine adds to a fragment is dropped, and
+  a fragment keeps the capital its source started with. This always gives valid markup but can
+  lose word order across tags, so the result carries an info issue `PLACEHOLDER_FALLBACK` and
+  `validation.strategy = "split"`.
+- If the engine stops before the end of a sentence (over `MT_MAX_INPUT_TOKENS`, or TranslateGemma
+  hitting its output limit), the segment is `failed` with `SEGMENT_TOO_LONG`. A cut-off
+  translation is never returned.
 
 **LLMs** get the whole segment with sentinels and strict instructions. Their output must keep the
 sentinels and the line breaks. A rejected segment is retried once, alone, with the validator's
@@ -115,7 +129,13 @@ numbers, glossary terms, untranslated text and length.
   and case-sensitive. Import CSV/TSV/JSON/TMX, export CSV. Requests use `glossary_id` and/or
   inline `glossary` entries.
   - With MT and `glossary_mode: "enforce"`, the default, terms become spans restored as the target
-    term.
+    term. The term is inserted as written, so surrounding words do not agree with it ("Der
+    Besprechung" for a feminine German noun). Enforce product names, UI labels and other
+    invariable terms; for terms that inflect, use `glossary_mode: "check"` (QA reports missing
+    terms) or an LLM.
+  - Inline entries may name a `target_lang`. They then apply only to that target, so one batch
+    with several targets can carry each language's terms; entries for other targets are ignored.
+    `de` applies to every German target, `pt-BR` only to `pt-BR`.
   - With LLMs, the relevant terms go into the prompt and are checked afterwards.
 - **Translation memory**: exact (hash) and fuzzy (`pg_trgm` trigram similarity) matches. LLM
   translations show the best matches to the model. `options.save_to_tm` stores results, and
@@ -195,6 +215,10 @@ unless `ALLOW_PRIVATE_WEBHOOK_URLS=true`, which is for development only.
   - The service keeps at most `MT_MAX_LOADED_MODELS` models loaded (LRU).
   - Models idle for `MT_IDLE_UNLOAD_SECONDS` are unloaded.
   - Models can be loaded or unloaded from the dashboard.
+  - **Installing needs more memory than serving.** Converting M2M100 418M to CTranslate2 peaked
+    at 2.4–3.2 GB (measured), above the 2.5 GB limit. The service unloads idle models before
+    converting, but give the container about 4 GB while installing a model of that size, then
+    set the limit back. OPUS-MT models peak at about 1.2 GB.
 - **Limits.**
   - Synchronous requests: `TRANSLATE_SYNC_MAX_SEGMENTS` (100) and `TRANSLATE_SYNC_MAX_CHARS`
     (20,000).
@@ -215,6 +239,29 @@ Every run writes usage records:
 
 The dashboard overview and `GET /v1/translation/stats` report volume, throughput (characters/s,
 words/min, ms per segment), failures, cache hits and a per-model comparison.
+
+## Measured so far
+
+Measured on 2026-12-15 on a development Mac (Docker Desktop, arm64, a 3–4 GB VM shared with
+Postgres, Redis and Ollama). Timings are **not** representative of the 4 vCPU / 16 GB target.
+
+| Model | Download | Installed (INT8) | Convert peak RSS | Service RSS loaded |
+| --- | --- | --- | --- | --- |
+| `Helsinki-NLP/opus-mt-en-de` | 301 MB | 76 MB | 1.2 GB | 144 MB |
+| `facebook/m2m100_418M` | 1.94 GB | 474 MB | 2.4–3.2 GB | about 650 MB |
+
+- Both loaded, after a benchmark: about 0.9–1.1 GB RSS.
+- The built-in benchmark (20 UI strings with markup, en→de, through the API) ran with every
+  segment valid and tags intact for both models.
+- Observed model behaviour (not errors, but quality to evaluate):
+  - M2M100 tends to keep short capitalized words inside tags untranslated (`<b>Save</b>`), where
+    OPUS-MT translates them (`<b>Speichern</b>`).
+  - M2M100 sometimes moves the words out of a tag pair; that is caught (`TAG_EMPTIED`) and falls
+    back to translating text runs.
+  - Both models sometimes put a space before punctuation. It is left as is, because removing it
+    would break French typography.
+- Not verified yet: NLLB and M2M100 1.2B translations, TranslateGemma, x86 performance, behaviour
+  under Ollama load, and long-running memory stability.
 
 ## Evaluation and benchmarks
 
@@ -241,7 +288,8 @@ python -m xy_translate.comet_score --input benchmark-results/translate-…-mt_op
   the output.
 - **chrF.** sacreBLEU-compatible chrF2, corpus level, when the test set has references.
 - **COMET** (from the exported JSONL files) and **human evaluation.** The CSV sheet is blind:
-  engine order is shuffled per row, with a key column for adequacy and fluency ratings.
+  engine order is shuffled per row, with columns for adequacy and fluency ratings. The key that
+  maps letters to engines is a separate `-human-eval-key.csv`; keep it from the raters.
 
 Use test sets from your own domain where possible. Public sets such as FLORES-200 (CC-BY-SA-4.0)
 are a fallback. Record the host, model versions and settings with every result; the summary JSON

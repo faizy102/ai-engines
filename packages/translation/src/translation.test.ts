@@ -87,6 +87,21 @@ describe('protect / restore', () => {
     const plan = splitRuns(p);
     expect(plan.runs).toEqual(['Open', 'settings', 'now']);
     expect(plan.assemble(['Öffnen', 'Einstellungen', 'jetzt'])).toBe('Öffnen <a href="/x">Einstellungen</a> jetzt');
+    // A full stop the engine added to a fragment is dropped; one the source had is kept.
+    const hello = splitRuns(protect('Hello {name}, welcome back.', cfg()));
+    expect(hello.assemble(['Guten Tag.', ', willkommen zurück.'])).toBe('Guten Tag {name}, willkommen zurück.');
+    const open = splitRuns(protect('Open the <b>settings page</b> now', cfg()));
+    expect(open.assemble(['ouvrir le', 'Page de configuration.', 'maintenant'])).toBe('Ouvrir le <b>Page de configuration</b> maintenant');
+  });
+
+  it('rejects a tag pair the engine emptied', () => {
+    const p = protect('Open the <b>settings page</b> and choose <i>Export</i>.', cfg());
+    const moved = restore('Ouvrez la page de paramètres <x1></x1> et choisissez <x2>Exporter</x2>.', p);
+    expect(moved.valid).toBe(false);
+    expect(moved.issues.map((i) => i.code)).toEqual(['TAG_EMPTIED']);
+    expect(restore('Ouvrez la <x1>page de paramètres</x1> et choisissez <x2>Exporter</x2>.', p).valid).toBe(true);
+    // A pair that was empty in the source may stay empty.
+    expect(restore('Texte <x1></x1> ici.', protect('Text <span></span> here.', cfg())).valid).toBe(true);
   });
 
   it('enforces glossary targets and do-not-translate terms through spans', () => {

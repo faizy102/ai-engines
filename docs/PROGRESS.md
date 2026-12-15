@@ -38,10 +38,32 @@ Last updated: 2026-12-15. Scope: Phase 1 (see [ROADMAP.md](ROADMAP.md)).
 - Production images (`migrate`, `api`, `worker`, `web`, `nginx`): migrations, health, web, docs,
   admin CLI, register, API key, streamed completion through Nginx.
 
+### Verification run (2026-12-15, XY Translate)
+
+- Unit tests: translation package 30 (protection, sentence splitting, QA, chrF against sacreBLEU
+  2.6.0, webhooks, imports); MT service 147 (pytest); web 48.
+- API integration tests: 40 passing, 19 of them for translation, using a fake MT service and a
+  fake Ollama.
+- End to end against the real MT service (`opus-mt-en-de` and `m2m100_418M` installed over HTTP):
+  model sync, the license gate, language-pair candidates, detection, synchronous translation
+  with tags, placeholders, URLs, line breaks and a 14-sentence paragraph, and a 3-target batch job
+  with per-target inline glossaries. Every segment came back valid. The translate benchmark ran
+  through the API with an API key.
+- Fixed during the run: long inputs were cut at the service's token limit (now split into
+  sentences, and a cut-off sentence fails with `SEGMENT_TOO_LONG`); M2M100 sometimes emptied tag
+  pairs (now caught as `TAG_EMPTIED`); split-fallback fragments gained full stops; inline glossary
+  entries applied to every target of a batch (now `target_lang`).
+- Not verified: TranslateGemma, NLLB, x86 performance, the dashboard in a browser against a real
+  API, and anything on the target server.
+
 Performance numbers from this machine are **not** representative: Docker on macOS has no GPU access
 and the Docker VM had 4 GB RAM.
 
 ## Pending
+
+- **XY Translate on the target server**: deploy the `translate` service, install models (raise its
+  memory limit to 4 GB while installing M2M100), run `pnpm benchmark:translate` with a domain
+  test set, score COMET, and run a human evaluation before choosing default engines.
 
 - **Capacity measurement on the target server** (Hostinger KVM 4) with `qwen3.5:4b`, then tune
   `HOST_INFERENCE_CONCURRENCY` and the queue limits. No capacity claims until then.

@@ -178,6 +178,15 @@ when failed), `engine`, `model`, `model_version`, `cached`, `validation` (`valid
 `protected_spans`, `issues[]`) and `error`. A segment whose markup could not be preserved is
 returned as `failed`, never with damaged tags.
 
+Segment error codes: `TAG_VALIDATION_FAILED` (markup could not be kept intact),
+`SEGMENT_TOO_LONG` (a sentence is longer than the MT model accepts; the cut-off translation is not
+returned), `VALIDATION_FAILED` (another blocking check), plus engine errors such as
+`TRANSLATION_SERVICE_UNAVAILABLE` or `MODEL_UNAVAILABLE` when no engine could serve the segment.
+
+Inline `glossary` entries are `{ source, target, do_not_translate?, case_sensitive?, target_lang? }`.
+An entry with `target_lang` is used only for that target, so a multi-target batch can carry each
+language's terms.
+
 ### Translation
 | Method | Path | Body → Response | Permission / scope |
 |---|---|---|---|
