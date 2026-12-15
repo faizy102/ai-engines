@@ -213,6 +213,16 @@ class Registry:
             gc.collect()
         return dropped
 
+    def unload_all_idle(self) -> list[str]:
+        """Unload every model that is not serving a request right now."""
+        with self._lock:
+            victims = [lm for lm in self._loaded.values() if lm.in_use == 0]
+            for lm in victims:
+                self._drop_locked(lm)
+        if victims:
+            gc.collect()
+        return [lm.model_id for lm in victims]
+
     def unload_all(self) -> None:
         with self._lock:
             for lm in list(self._loaded.values()):

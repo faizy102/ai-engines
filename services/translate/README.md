@@ -40,8 +40,9 @@ tables are in `xy_translate/languages.py`.
 | `MT_ALLOW_NON_COMMERCIAL` | `false` | Allow installing non-commercial models (NLLB) |
 | `MT_INSTALL_ALLOWLIST` | `facebook/m2m100_418M,facebook/m2m100_1.2B,Helsinki-NLP/opus-mt-*,facebook/nllb-200-*` | Case-sensitive globs of installable repos |
 | `HF_TOKEN` | unset | Passed to huggingface_hub |
-| `HF_HOME` | `<MT_MODELS_DIR>/.hf-cache` | Download cache. The repo's cache is deleted after each install |
+| `HF_HOME` | `<MT_MODELS_DIR>/.hf-cache` | huggingface_hub home (settings, xet logs). Downloads go to `<MT_MODELS_DIR>/.tmp-*-download` and are deleted after each install |
 | `PORT`, `LOG_LEVEL` | `8000`, `info` | |
+| `MALLOC_ARENA_MAX` | `2` (set in the image) | glibc malloc arenas. Keeps the server about 150-200 MB smaller after translating, with no measured speed cost |
 
 ## Endpoints
 
@@ -54,7 +55,7 @@ Errors are always `{"error": {"code": "...", "message": "..."}}`.
 | `GET /v1/models`, `GET /v1/models/{id}` | Installed models plus installs in progress or failed |
 | `POST /v1/models/install` | `{repo, revision?, force?}`. Returns 202 `{id, status:"installing"}`. Errors: 400 `NOT_ALLOWLISTED`, 403 `LICENSE_NOT_ALLOWED`, 409 `INSTALL_IN_PROGRESS` or `ALREADY_INSTALLED` |
 | `DELETE /v1/models/{id}` | Unload and delete |
-| `POST /v1/models/{id}/load`, `/unload` | `{"ok":true,"load_ms":n}` |
+| `POST /v1/models/{id}/load`, `/unload` | `{"ok":true,"load_ms":n}`; unload also returns `was_loaded` |
 | `POST /v1/translate` | `{model, source_lang, target_lang, segments[], beam_size?, num_hypotheses?, max_decoding_length?}` |
 | `POST /v1/detect` | `{texts[], candidates?}` uses py3langid |
 | `GET /v1/metrics` | Process, cgroup memory, loaded models, counters |
@@ -87,8 +88,22 @@ docker exec -it <container> python -m xy_translate.cli remove opus-mt-en-de
 Each install runs in a child process, one install at a time. The child downloads only the
 weights and tokenizer files, converts them with
 `TransformersConverter(load_as_float16=True, low_cpu_mem_usage=True)` to INT8, writes into
-`<MT_MODELS_DIR>/.tmp-*`, and the result is renamed into place. Converting
-`facebook/m2m100_418M` needs about 3 GB of RAM in the container while it runs.
+`<MT_MODELS_DIR>/.tmp-*`, and the result is renamed into place.
+
+Memory: the converter child process peaks at about 2.6-2.75 GB RSS for
+`facebook/m2m100_418M` and about 1.15 GB for an OPUS-MT model (measured on arm64).
+`facebook/m2m100_1.2B` will need much more (not measured). Before converting, the service
+compares the free cgroup memory with an estimate (800 MB + 0.95 x weight bytes) and unloads
+idle models if it does not fit. With a 3 GB container limit, an m2m100_418M install while
+other models are busy can still push the container into swap. If that matters, install from a
+one-off container with more memory that shares the volume, for example:
+
+```sh
+docker run --rm --memory 4g -v xy-translate-models:/models xy-translate \
+  python -m xy_translate.cli install facebook/m2m100_418M
+```
+
+The running service sees the new model on the next request (`GET /v1/models` reads the disk).
 
 ## Running
 

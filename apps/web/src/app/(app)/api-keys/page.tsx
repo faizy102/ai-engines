@@ -215,7 +215,7 @@ export default function ApiKeysPage() {
     <Page>
       <PageHeader
         title="API Keys"
-        description="Authenticate external applications against the OpenAI-compatible API."
+        description="Authenticate external applications against the OpenAI-compatible and translation APIs."
         actions={
           canManage && (
             <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -236,7 +236,7 @@ export default function ApiKeysPage() {
               className="m-4"
               icon={KeyRound}
               title="No API keys"
-              description="Create a key to call /v1/chat/completions, /v1/embeddings and /v1/models from your applications."
+              description="Create a key to call /v1/chat/completions, /v1/embeddings, /v1/models or the /v1/translate endpoints from your applications."
               action={
                 canManage && (
                   <Button size="sm" onClick={() => setCreateOpen(true)}>

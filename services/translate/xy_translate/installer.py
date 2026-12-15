@@ -35,6 +35,7 @@ from typing import Any
 from . import __version__
 from .catalog import catalog_entry, commercial_use_for_license
 from .config import Settings, apply_process_env
+from .metrics import cgroup_anon_bytes, cgroup_memory
 from .registry import Registry, is_valid_model_id
 
 log = logging.getLogger("xy_translate.installer")
@@ -199,6 +200,17 @@ def resolve_repo(repo: str, revision: str | None, settings: Settings) -> Resolut
         name=entry["name"] if entry else repo.split("/")[-1],
         files=select_files(siblings),
     )
+
+
+# Peak memory of the converter child, fitted on measurements (container, arm64):
+# opus-mt-en-de (298 MB weights) ~1.16 GB, m2m100_418M (1.94 GB weights) ~2.6 GB.
+CONVERT_BASE_BYTES = 800 * 2**20
+CONVERT_BYTES_PER_WEIGHT_BYTE = 0.95
+
+
+def estimate_convert_peak(res: Resolution) -> int:
+    weights = sum(size or 0 for name, size in res.files if name.endswith((".bin", ".safetensors")))
+    return CONVERT_BASE_BYTES + int(weights * CONVERT_BYTES_PER_WEIGHT_BYTE)
 
 
 # --- jobs -------------------------------------------------------------------------------------
@@ -408,13 +420,14 @@ class InstallManager:
                 if event.get("event") == "progress":
                     job.set_progress(event.get("phase", "?"), event.get("completed"), event.get("total"))
 
+            self._make_room(job)
             result = self.worker(job, self.settings, on_event)
             tmp_dir = Path(result["tmp_dir"])
             job.set_progress("finalizing")
             self._finalize(job.model_id, tmp_dir)
             tmp_dir = None
             self.registry.unload(job.model_id)  # a reinstall must reload the new files
-            job.stats = dict(result.get("stats") or {})
+            job.stats.update(result.get("stats") or {})
             job.stats["total_seconds"] = round(time.time() - t0, 1)
             job.status = "installed"
             job.progress = None
@@ -431,6 +444,31 @@ class InstallManager:
                 if job.status == "installed" and self._jobs.get(job.model_id) is job:
                     del self._jobs[job.model_id]  # meta.json is now the source of truth
             self._release(job)
+
+    def _make_room(self, job: InstallJob) -> None:
+        """Unload idle models if the container memory limit cannot fit the converter.
+
+        Without this, converting m2m100_418M (~2.6 GB) next to loaded models in a 3 GB
+        container swapped heavily (or would be OOM-killed without swap).
+        """
+        cg = cgroup_memory()
+        anon = cgroup_anon_bytes()
+        limit = cg.get("memory_limit_bytes") if cg else None
+        if job.resolution is None or not limit or anon is None:
+            return
+        need = estimate_convert_peak(job.resolution)
+        if limit - anon >= need:
+            return
+        dropped = self.registry.unload_all_idle()
+        job.stats["unloaded_for_install"] = dropped
+        log.warning(
+            "install of %s needs ~%d MB, container has ~%d MB free of %d MB; unloaded idle models %s",
+            job.repo,
+            need // 2**20,
+            (limit - anon) // 2**20,
+            limit // 2**20,
+            dropped,
+        )
 
     def _finalize(self, model_id: str, tmp_dir: Path) -> None:
         if not (tmp_dir / "meta.json").exists():

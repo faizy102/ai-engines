@@ -52,3 +52,11 @@ def test_cgroup_v1(tmp_path: Path) -> None:
 
 def test_cgroup_absent(tmp_path: Path) -> None:
     assert cgroup_memory(tmp_path) is None
+
+
+def test_cgroup_anon_bytes(tmp_path: Path) -> None:
+    from xy_translate.metrics import cgroup_anon_bytes
+
+    assert cgroup_anon_bytes(tmp_path) is None
+    (tmp_path / "memory.stat").write_text("anon 123456\nfile 99\n")
+    assert cgroup_anon_bytes(tmp_path) == 123456

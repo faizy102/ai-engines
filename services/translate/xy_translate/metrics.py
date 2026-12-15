@@ -76,6 +76,20 @@ def cgroup_memory(root: Path = Path("/sys/fs/cgroup")) -> dict[str, int | None] 
     return None
 
 
+def cgroup_anon_bytes(root: Path = Path("/sys/fs/cgroup")) -> int | None:
+    """Anonymous (non-reclaimable without swap) memory of this cgroup, if known."""
+    for path, key in ((root / "memory.stat", "anon"), (root / "memory" / "memory.stat", "total_rss")):
+        try:
+            lines = path.read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            name, _, value = line.partition(" ")
+            if name == key and value.strip().isdigit():
+                return int(value)
+    return None
+
+
 class ProcessMetrics:
     def __init__(self) -> None:
         self._proc = psutil.Process()

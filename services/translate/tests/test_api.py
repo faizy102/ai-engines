@@ -390,3 +390,31 @@ def test_read_only_models_dir_still_serves(make_client, models_dir) -> None:
         assert r.status_code == 500 and r.json()["error"]["code"] == "MODELS_DIR_NOT_WRITABLE"
     finally:
         models_dir.chmod(0o755)
+
+
+def test_install_unloads_idle_models_when_memory_is_tight(make_client, models_dir, monkeypatch) -> None:
+    import xy_translate.installer as inst
+
+    write_model(models_dir, "stub-a")
+    c = make_client()
+    c.post("/v1/models/stub-a/load")
+    monkeypatch.setattr(inst, "cgroup_memory", lambda: {"memory_limit_bytes": 3 * 2**30, "memory_usage_bytes": 0})
+    monkeypatch.setattr(inst, "cgroup_anon_bytes", lambda: int(2.5 * 2**30))  # 0.5 GiB free < ~800 MB needed
+    r = c.post("/v1/models/install", json={"repo": "Helsinki-NLP/opus-mt-en-de"})
+    assert r.status_code == 202
+    assert _wait(lambda: c.service.installs.current is None)
+    assert c.get("/v1/models/stub-a").json()["loaded"] is False
+    assert c.get("/v1/models/opus-mt-en-de").json()["status"] == "installed"
+
+
+def test_install_keeps_models_when_memory_is_plenty(make_client, models_dir, monkeypatch) -> None:
+    import xy_translate.installer as inst
+
+    write_model(models_dir, "stub-a")
+    c = make_client()
+    c.post("/v1/models/stub-a/load")
+    monkeypatch.setattr(inst, "cgroup_memory", lambda: {"memory_limit_bytes": 16 * 2**30, "memory_usage_bytes": 0})
+    monkeypatch.setattr(inst, "cgroup_anon_bytes", lambda: 2**30)
+    assert c.post("/v1/models/install", json={"repo": "Helsinki-NLP/opus-mt-en-de"}).status_code == 202
+    assert _wait(lambda: c.service.installs.current is None)
+    assert c.get("/v1/models/stub-a").json()["loaded"] is True

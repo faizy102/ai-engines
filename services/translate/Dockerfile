@@ -30,9 +30,11 @@ RUN groupadd --system --gid 10001 app \
 
 COPY xy_translate ./xy_translate
 
+# MALLOC_ARENA_MAX=2: fewer glibc arenas for the CTranslate2 worker threads, smaller RSS.
 ENV MT_MODELS_DIR=/models \
     PORT=8000 \
-    HOME=/home/app
+    HOME=/home/app \
+    MALLOC_ARENA_MAX=2
 
 USER app
 VOLUME ["/models"]
