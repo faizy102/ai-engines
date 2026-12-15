@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-14. Scope: Phase 1 (see [ROADMAP.md](ROADMAP.md)).
+Last updated: 2026-12-15. Scope: Phase 1 (see [ROADMAP.md](ROADMAP.md)).
 
 ## Completed
 
@@ -61,6 +61,15 @@ and the Docker VM had 4 GB RAM.
 
 ## Blocked
 
-- **EasyPanel deployment test**: needs access to the EasyPanel server. Steps are documented in
-  [DEPLOYMENT.md](DEPLOYMENT.md#easypanel).
+- **EasyPanel deployment test**: needs access to the EasyPanel server. `docker-compose.easypanel.yml`
+  was run locally the way EasyPanel runs it (`docker compose up --build -d`, no published ports).
+  Through Nginx, with Traefik's headers simulated, these all worked:
+  - migrations;
+  - bootstrap admin sign-in and refresh rotation (Secure cookie);
+  - sign-up refused when disabled;
+  - organization creation;
+  - Ollama healthy, worker online, no alerts.
+
+  Still untested on a real panel: EasyPanel's Git checkout and its domain routing to `nginx:80`.
+  Steps: [DEPLOYMENT.md](DEPLOYMENT.md#easypanel).
 - **GPU profile test**: needs a host with an NVIDIA GPU and `nvidia-container-toolkit`.
