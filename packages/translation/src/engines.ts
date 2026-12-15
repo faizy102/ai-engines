@@ -321,6 +321,8 @@ export function normalizeRouteLang(value: string): string | null {
 export interface MtOutput {
   text: string;
   alternatives: string[];
+  /** The engine stopped before the end of the input (token limit): never use the text as is. */
+  truncated?: boolean;
 }
 
 export interface MtCallResult {
@@ -384,7 +386,7 @@ class Ct2Engine implements MtEngine {
         throw new InferenceError('PROVIDER_ERROR', `Translation service returned ${res.translations.length} results for ${texts.length} segments`, { retryable: true });
       }
       return {
-        outputs: res.translations.map((t) => ({ text: t.text, alternatives: t.alternatives ?? [] })),
+        outputs: res.translations.map((t) => ({ text: t.text, alternatives: t.alternatives ?? [], truncated: t.truncated === true })),
         inputTokens: res.usage?.input_tokens ?? 0,
         outputTokens: res.usage?.output_tokens ?? 0,
         queueMs: lease.waitedMs,
@@ -430,7 +432,7 @@ class TranslateGemmaEngine implements MtEngine {
         signal: o.signal,
       });
       if (res.cancelled) throw new InferenceError('CANCELLED', 'Request cancelled');
-      outputs.push({ text: res.content.trim(), alternatives: [] });
+      outputs.push({ text: res.content.trim(), alternatives: [], truncated: res.finishReason === 'length' });
       inputTokens += res.inputTokens;
       outputTokens += res.outputTokens;
       queueMs += res.queueWaitMs;

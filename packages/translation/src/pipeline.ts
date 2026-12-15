@@ -377,13 +377,36 @@ function resultFrom(
     cached: extra.cached,
     alternatives: validation.valid ? extra.alternatives : [],
     validation,
-    error: firstError ? { code: firstError.code.startsWith('TAG') ? 'TAG_VALIDATION_FAILED' : 'VALIDATION_FAILED', message: firstError.message } : null,
+    error: firstError ? { code: errorCodeOf(firstError.code), message: firstError.message } : null,
     characters: p.characters,
     words: p.words,
   };
 }
 
+function errorCodeOf(issueCode: string): string {
+  if (issueCode.startsWith('TAG')) return 'TAG_VALIDATION_FAILED';
+  return issueCode === 'SEGMENT_TOO_LONG' ? issueCode : 'VALIDATION_FAILED';
+}
+
 // ---------------------------------------------------------------- MT
+
+const TOO_LONG: ValidationIssue = {
+  code: 'SEGMENT_TOO_LONG',
+  severity: 'error',
+  message: 'A sentence in this segment is longer than the MT model accepts, so its translation would be cut off. Split the sentence, or use an LLM engine.',
+};
+
+/** Sentence-final punctuation of Chinese and Japanese, which is not followed by a space. */
+const FULLWIDTH_END = /[\u3002\uff01\uff1f\u300d\u300f\uff09]$/;
+const HORIZONTAL_SPACE = /^[ \t\u00a0]+$/;
+
+/** Joins translated lines and sentences; drops the space between sentences after "。" and the like. */
+function joinPieces(texts: string[], breaks: readonly string[]): string {
+  return joinLines(
+    texts,
+    breaks.map((b, i) => (HORIZONTAL_SPACE.test(b) && FULLWIDTH_END.test(texts[i]!.trimEnd()) ? '' : b)),
+  );
+}
 
 async function runMt(rt: TranslationRuntime, ctx: EngineContext, task: TranslateTask, cand: Candidate, items: Item[]): Promise<RunResult> {
   const stats: RunStats = { inputTokens: 0, outputTokens: 0, costUsd: 0, queueMs: 0, durationMs: 0, cachedSegments: 0, target: null };
@@ -404,7 +427,9 @@ async function runMt(rt: TranslationRuntime, ctx: EngineContext, task: Translate
     glossary: task.glossaryMode === 'enforce' ? task.glossary : task.glossary.filter((g) => g.doNotTranslate),
   };
   const qaGlossary = task.glossaryMode === 'check' ? task.glossary : [];
-  const prepared = items.map((it) => prepareSegment(it.seg.id, it.seg.text, config, true));
+  // CTranslate2 models translate sentence by sentence; TranslateGemma (an LLM) takes whole lines.
+  const sentenceLocale = cand.engine.mt?.family === 'TRANSLATEGEMMA' ? undefined : cand.sourceCode;
+  const prepared = items.map((it) => prepareSegment(it.seg.id, it.seg.text, config, true, sentenceLocale));
   const beam = task.beamSize ?? null;
   const useCache = task.useCache && ctx.settings.cacheEnabled && task.alternatives === 0;
   const keyOf = (text: string) => cacheKey({ model: engine.id, version: engine.version, source: cand.sourceCode, target: cand.targetCode, text, beam });
@@ -449,13 +474,19 @@ async function runMt(rt: TranslationRuntime, ctx: EngineContext, task: Translate
   const phase1 = await translateTexts(lineInputs, task.alternatives);
 
   // Restore; collect lines that need the split fallback.
-  type LineOutcome = { text: string; split: boolean; issues: string[] } | { error: InferenceError } | { pendingSplit: true; issues: string[] };
+  type LineOutcome =
+    | { text: string; split: boolean; issues: string[] }
+    | { error: InferenceError }
+    | { pendingSplit: true; issues: string[] }
+    | { tooLong: true };
   const lineOutcomes = prepared.map((p) =>
     p.lines.map((line): LineOutcome => {
       if (!line.translatable) return { text: passthroughLine(line), split: false, issues: [] };
       const err = phase1.errors.get(line.input);
       if (err) return { error: err };
-      const r = finishLine(line, phase1.outputs.get(line.input)!.text);
+      const output = phase1.outputs.get(line.input)!;
+      if (output.truncated) return { tooLong: true };
+      const r = finishLine(line, output.text);
       if (r.valid) return { text: r.text, split: false, issues: [] };
       return { pendingSplit: true, issues: r.issues.map((i) => i.code) };
     }),
@@ -487,6 +518,10 @@ async function runMt(rt: TranslationRuntime, ctx: EngineContext, task: Translate
       lineOutcomes[pi]![li] = { error: failed };
       continue;
     }
+    if (plan.runs.some((r) => phase2.outputs.get(r)!.truncated)) {
+      lineOutcomes[pi]![li] = { tooLong: true };
+      continue;
+    }
     lineOutcomes[pi]![li] = { text: prepared[pi]!.lines[li]!.lead + plan.assemble(plan.runs.map((r) => phase2.outputs.get(r)!.text.trim())) + prepared[pi]!.lines[li]!.trail, split: true, issues: prev.issues };
     for (const r of plan.runs) {
       if (!phase2.cached.has(r)) toCache.push({ key: keyOf(r), model: engine.id, version: engine.version, source: cand.sourceCode, target: cand.targetCode, translation: phase2.outputs.get(r)!.text.trim() });
@@ -502,8 +537,12 @@ async function runMt(rt: TranslationRuntime, ctx: EngineContext, task: Translate
       out.engineErrors.set(item.index, error.error);
       return;
     }
+    if (outcomes.some((o) => 'tooLong' in o)) {
+      out.results.set(item.index, resultFrom(p, cand, '', 'placeholders', [TOO_LONG], { cached: false, alternatives: [] }, task.target.code));
+      return;
+    }
     const lines = outcomes as Array<{ text: string; split: boolean; issues: string[] }>;
-    const translation = joinLines(lines.map((l) => l.text), p.breaks);
+    const translation = joinPieces(lines.map((l) => l.text), p.breaks);
     const usedSplit = lines.some((l) => l.split);
     const issues: ValidationIssue[] = [];
     if (usedSplit) {

@@ -81,6 +81,8 @@ async function startFakeMt(): Promise<FakeMt> {
       const translations = (body.segments as string[]).map((s) => {
         let text = s.toUpperCase();
         if (state.mode === 'drop-tags') text = text.replace(/<\/?X\d+\/?>/g, '');
+        // Stands in for an input over the service's token limit: the output is cut short.
+        if (s.includes('ENDLESS')) return { text: text.slice(0, 10), alternatives: [], score: -0.1, truncated: true };
         return { text, alternatives: [], score: -0.1, truncated: false };
       });
       return send(200, { model: body.model, revision: null, family: 'x', translations, usage: { input_tokens: 10, output_tokens: 10 }, timings: { load_ms: 0, translate_ms: 5 } });
@@ -194,6 +196,22 @@ describe('synchronous MT translation', () => {
     } finally {
       mt.mode = 'upper';
     }
+  });
+
+  it('sends one sentence per input, and fails a segment the engine cut short', async () => {
+    const res = await post('/v1/translate', {
+      source_lang: 'en',
+      target_lang: 'de',
+      segments: [
+        { id: 'p', text: 'The first sentence is here. The second one follows. <b>The third ends it.</b>' },
+        { id: 'long', text: 'A short opening sentence. Then an ENDLESS sentence that never stops' },
+      ],
+      options: { use_cache: false },
+    });
+    const [p, long] = res.json().results;
+    expect(p).toMatchObject({ status: 'ok', translation: 'THE FIRST SENTENCE IS HERE. THE SECOND ONE FOLLOWS. <b>THE THIRD ENDS IT.</b>' });
+    expect(mt.translateCalls.at(-1)!.segments).toContain('The second one follows.');
+    expect(long).toMatchObject({ status: 'failed', translation: null, error: { code: 'SEGMENT_TOO_LONG' } });
   });
 
   it('routes other pairs to the many-to-many model and detects the source', async () => {

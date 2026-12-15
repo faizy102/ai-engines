@@ -5,7 +5,7 @@ import { extractJson, parseModelJson } from './json';
 import { matchLanguage, normalizeLanguage, tryNormalizeLanguage } from './languages';
 import { compareMarkup, DEFAULT_PROTECTION, encode, protect, restore, splitRuns, type ProtectConfig } from './protect';
 import { runQaChecks } from './qa';
-import { countWords, finishLine, prepareSegment } from './segments';
+import { countWords, finishLine, prepareSegment, splitSentences } from './segments';
 import { signWebhook, verifyWebhookSignature } from './webhooks';
 
 const cfg = (over: Partial<ProtectConfig> = {}): ProtectConfig => ({ format: 'auto', options: DEFAULT_PROTECTION, ...over });
@@ -127,6 +127,37 @@ describe('segments', () => {
     const out = finishLine(seg.lines[0]!, 'Hallo <x1>Welt</x1>');
     expect(out.valid).toBe(true);
     expect(out.text).toBe('Hello <b>world</b>'.replace('Hello', 'Hallo').replace('world', 'Welt'));
+  });
+
+  it('splits lines into sentences for MT, keeping the whitespace between them', () => {
+    const text = 'Dr. Smith arrived at noon. He was late again.  Click <b>Save now. Then close it.</b>';
+    const { pieces, seps } = splitSentences(text, cfg(), 'en');
+    expect(pieces).toEqual(['Dr. Smith arrived at noon.', 'He was late again.', 'Click <b>Save now.', 'Then close it.</b>']);
+    expect(seps).toEqual([' ', '  ', ' ']);
+    const seg = prepareSegment('1', `${text}\nSecond line here. And one more sentence.`, cfg(), true, 'en');
+    expect(seg.lines.map((l) => l.input)).toEqual([
+      'Dr. Smith arrived at noon.',
+      'He was late again.',
+      'Click <x1/>Save now.',
+      'Then close it.<x1/>',
+      'Second line here.',
+      'And one more sentence.',
+    ]);
+    expect(seg.breaks).toEqual([' ', '  ', ' ', '\n', ' ']);
+    const out = seg.lines.map((l) => finishLine(l, l.input.toUpperCase().replace(/<X1\/>/g, '<x1/>')));
+    expect(out.every((o) => o.valid)).toBe(true);
+    expect(out[2]!.text + seg.breaks[2] + out[3]!.text).toBe('CLICK <b>SAVE NOW. THEN CLOSE IT.</b>');
+  });
+
+  it('splits inside a long tag pair, and never inside an ICU message', () => {
+    const long = '<p>The first sentence is here. The second sentence follows it. The third one ends it.</p>';
+    const { pieces } = splitSentences(long, cfg(), 'en');
+    expect(pieces).toHaveLength(3);
+    const seg = prepareSegment('1', long, cfg(), true, 'en');
+    expect(seg.lines[0]!.input).toBe('<x1/>The first sentence is here.');
+    expect(seg.lines[2]!.input).toBe('The third one ends it.<x1/>');
+    const icu = '{count, plural, one {You have one file. It is ready to use.} other {You have # files. They are ready.}}';
+    expect(splitSentences(icu, cfg({ format: 'icu' }), 'en').pieces).toEqual([icu]);
   });
 
   it('counts words in scripts without spaces', () => {

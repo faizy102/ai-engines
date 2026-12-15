@@ -104,13 +104,15 @@ weights and tokenizer files, converts them with
 `TransformersConverter(load_as_float16=True, low_cpu_mem_usage=True)` to INT8, writes into
 `<MT_MODELS_DIR>/.tmp-*`, and the result is renamed into place.
 
-Memory: the converter child process peaks at about 2.6-2.75 GB RSS for
-`facebook/m2m100_418M` and about 1.15 GB for an OPUS-MT model (measured on arm64).
-`facebook/m2m100_1.2B` will need much more (not measured). Before converting, the service
-compares the free cgroup memory with an estimate (800 MB + 0.95 x weight bytes) and unloads
-idle models if it does not fit. With a 3 GB container limit, an m2m100_418M install while
-other models are busy can still push the container into swap. If that matters, install from a
-one-off container with more memory that shares the volume, for example:
+Memory: across six runs on arm64, the converter peaked at 2.4-3.1 GiB RSS for
+`facebook/m2m100_418M`; OPUS-MT models peaked at 1.0-1.1 GiB. The spread is real: part
+of the RSS is the memory-mapped checkpoint, which the kernel drops under memory pressure.
+`facebook/m2m100_1.2B` will need much more (not measured). When conversion starts, the
+service compares the free cgroup memory with an estimate (800 MB + 0.95 x weight bytes) and
+unloads idle models if it does not fit. With a 3 GB container limit, an m2m100_418M install
+still reached the limit and swapped (about 0.75 GB) even with no models loaded, and took about
+2.5 minutes to convert. Give installs about 4 GB: raise the container limit, or install from a
+one-off container that shares the volume, for example:
 
 ```sh
 docker run --rm --memory 4g -v xy-translate-models:/models xy-translate \
