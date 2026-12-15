@@ -1,14 +1,19 @@
 # syntax=docker/dockerfile:1.7
 #
-# One Dockerfile for every Node service; docker-compose picks the stage with `target`:
+# One Dockerfile for every Node service:
 #   migrate : applies Prisma migrations, then exits
 #   api     : Fastify API            (node dist/main.js)
 #   worker  : BullMQ background jobs (node dist/main.js)
 #   web     : Next.js standalone     (node apps/web/server.js)
 #
-# Build context is the repository root. Only the stages a target needs are built.
+# docker-compose picks the stage with `target`. Builders that cannot choose a stage (EasyPanel App
+# services) set the APP build argument instead; EasyPanel passes service environment variables as
+# build arguments, so APP=api in the service's environment is enough.
+#
+# Build context is the repository root. Only the stages the chosen service needs are built.
 
 ARG NODE_IMAGE=node:22-bookworm-slim
+ARG APP=missing-app
 
 # ---------------------------------------------------------------- base
 FROM ${NODE_IMAGE} AS base
@@ -93,3 +98,9 @@ COPY --from=build-web --chown=node:node /repo/apps/web/.next/static ./apps/web/.
 USER node
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
+
+# ---------------------------------------------------------------- APP selector (keep last)
+FROM ${NODE_IMAGE} AS missing-app
+RUN echo "Set the APP build argument to api, worker, web or migrate." >&2 && exit 1
+
+FROM ${APP}
