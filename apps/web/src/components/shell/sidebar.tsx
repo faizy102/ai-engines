@@ -14,8 +14,8 @@ import { LogoMark } from './logo';
 import { OrgSwitcher } from './org-switcher';
 import { UserMenu } from './user-menu';
 
-export function isActivePath(pathname: string, href: string): boolean {
-  if (href === '/') return pathname === '/';
+export function isActivePath(pathname: string, href: string, exact = false): boolean {
+  if (href === '/' || exact) return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -32,7 +32,7 @@ export function useVisibleNav() {
 
 function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const active = isActivePath(pathname, item.href);
+  const active = isActivePath(pathname, item.href, item.exact);
   const Icon = item.icon;
   const link = (
     <Link

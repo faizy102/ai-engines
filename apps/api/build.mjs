@@ -7,5 +7,6 @@ await buildApp({
     main: 'src/main.ts',
     'cli/create-admin': 'src/cli/create-admin.ts',
     'cli/benchmark': 'src/cli/benchmark.ts',
+    'cli/translate-benchmark': 'src/cli/translate-benchmark.ts',
   },
 });

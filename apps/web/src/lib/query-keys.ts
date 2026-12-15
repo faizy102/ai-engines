@@ -25,4 +25,27 @@ export const qk = {
   systemStatus: (org: Org) => ['org', org, 'system-status'] as const,
   monitoring: () => ['admin', 'monitoring'] as const,
   invitationLookup: (token: string) => ['invitation-lookup', token] as const,
+
+  // XY Translate
+  translation: (org: Org) => ['org', org, 'translation'] as const,
+  translationLanguages: (org: Org, params: { source?: string; target?: string; engine?: string }) =>
+    ['org', org, 'translation', 'languages', params] as const,
+  translationStats: (org: Org, params: { from: string; to: string; interval: string }) => ['org', org, 'translation', 'stats', params] as const,
+  translationJobs: (org: Org) => ['org', org, 'translation', 'jobs'] as const,
+  translationJobList: (org: Org, params: { status?: string }) => ['org', org, 'translation', 'jobs', 'list', params] as const,
+  translationJob: (org: Org, id: string) => ['org', org, 'translation', 'jobs', 'detail', id] as const,
+  translationJobResults: (org: Org, id: string, params: { targetLang?: string; status?: string }) =>
+    ['org', org, 'translation', 'jobs', 'results', id, params] as const,
+  mtModels: (org: Org) => ['org', org, 'translation', 'mt-models'] as const,
+  llmLanguages: (org: Org) => ['org', org, 'translation', 'llm-languages'] as const,
+  translationRoutes: (org: Org) => ['org', org, 'translation', 'routes'] as const,
+  translationSettings: (org: Org) => ['org', org, 'translation', 'settings'] as const,
+  glossaries: (org: Org) => ['org', org, 'translation', 'glossaries'] as const,
+  glossary: (org: Org, id: string) => ['org', org, 'translation', 'glossaries', 'detail', id] as const,
+  glossaryTerms: (org: Org, id: string, params: { q?: string }) => ['org', org, 'translation', 'glossaries', 'terms', id, params] as const,
+  translationMemory: (org: Org) => ['org', org, 'translation', 'memory'] as const,
+  translationMemoryList: (org: Org, params: { sourceLang?: string; targetLang?: string; q?: string }) =>
+    ['org', org, 'translation', 'memory', 'list', params] as const,
+  mtCatalog: () => ['admin', 'translation', 'catalog'] as const,
+  translationService: () => ['admin', 'translation', 'service'] as const,
 };

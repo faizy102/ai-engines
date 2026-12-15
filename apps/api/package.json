@@ -11,7 +11,8 @@
     "test": "vitest run --dir src --exclude '**/*.int.test.ts'",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "admin:create": "tsx src/cli/create-admin.ts",
-    "benchmark": "tsx src/cli/benchmark.ts"
+    "benchmark": "tsx src/cli/benchmark.ts",
+    "translate-benchmark": "tsx src/cli/translate-benchmark.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

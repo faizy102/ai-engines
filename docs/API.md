@@ -10,7 +10,7 @@ API uses for validation and OpenAPI generation, and the web app imports for its 
 | Topic | Rule |
 |---|---|
 | Base path | Everything is under `/v1` except `/health*` and `/docs*`. |
-| Naming | camelCase JSON, except the OpenAI-compatible endpoints, which use OpenAI's snake_case shapes so existing SDKs work unchanged. |
+| Naming | camelCase JSON, except the OpenAI-compatible endpoints, which use OpenAI's snake_case shapes so existing SDKs work unchanged, and the XY Translate integration endpoints (`/v1/translate*`, `/v1/ai/*`, `/v1/jobs*`, `/v1/languages`, `/v1/detect`), which use snake_case for external systems. |
 | IDs | UUIDv7 strings. |
 | Timestamps | ISO-8601 strings (UTC). |
 | Pagination | `?cursor=&limit=` → `{ "data": [...], "nextCursor": string \| null }`. |
@@ -165,3 +165,75 @@ curl https://ai.example.com/v1/chat/completions \
   -H "Authorization: Bearer $XYAI_API_KEY" -H "Content-Type: application/json" \
   -d '{"model":"qwen3.5:4b","messages":[{"role":"user","content":"Hello"}],"stream":true}'
 ```
+
+## XY Translate
+
+Design and behaviour: [TRANSLATION.md](TRANSLATION.md). Integration endpoints accept a user
+session (+ `X-Organization-Id`) **or an API key**. API key scopes: `translate` (MT, QA, jobs,
+languages) and `ai_translate` (LLM translation and AI tasks). They use snake_case, and their
+paged lists return `next_cursor`.
+
+Every segment result carries its segment `id`, `status` (`ok` | `failed`), `translation` (null
+when failed), `engine`, `model`, `model_version`, `cached`, `validation` (`valid`, `strategy`,
+`protected_spans`, `issues[]`) and `error`. A segment whose markup could not be preserved is
+returned as `failed`, never with damaged tags.
+
+### Translation
+| Method | Path | Body → Response | Permission / scope |
+|---|---|---|---|
+| POST | `/v1/translate` | `translateRequest` → `translateResponse`. Synchronous, ≤ 100 segments / 20,000 characters. `engine` defaults to `mt`. | translation:use / `translate` (`engine: "llm"` also needs ai_translation:use) |
+| POST | `/v1/translate/batch` | `batchTranslateRequest` → `202 TranslationJobDto`. Multi-target, ≤ 10,000 segments. Honors `Idempotency-Key`. | translation:use / `translate` |
+| POST | `/v1/ai/translate` | `aiTranslateRequest` → `translateResponse`. LLM with context, neighbours, glossary, TM, style guide. | ai_translation:use / `ai_translate` |
+| POST | `/v1/ai/post-edit` | `postEditRequest` → `postEditResponse` | ai_translation:use / `ai_translate` |
+| POST | `/v1/ai/proofread` | `proofreadRequest` → `proofreadResponse` | ai_translation:use / `ai_translate` |
+| POST | `/v1/ai/qa` | `qaRequest` → `qaResponse`. Deterministic checks; `llm_review: true` adds an MQM-style LLM review. | translation:use (+ ai_translation:use for `llm_review`) |
+| POST | `/v1/ai/terminology` | `terminologyRequest` → `terminologyResponse` | ai_translation:use / `ai_translate` |
+| POST | `/v1/detect` | `{ texts[] }` → `{ results: [{ language, name, confidence }] }` | translation:use / `translate` |
+| GET | `/v1/languages?source&target&engine` | → languages, engines (MT models and LLMs, with availability) and, for a pair, the engines in routing order | translation:use / `translate` |
+
+### Jobs
+| Method | Path | Body → Response | Permission / scope |
+|---|---|---|---|
+| GET | `/v1/jobs?status&cursor&limit` | → `{ data: TranslationJobDto[], next_cursor }` (API keys see their own jobs) | translation:use / `translate` |
+| GET | `/v1/jobs/:id` | → `TranslationJobDto` with progress | translation:use / `translate` |
+| GET | `/v1/jobs/:id/results?target_lang&status&cursor&limit&include_source` | → `jobResultsResponse`, ordered by segment position | translation:use / `translate` |
+| GET | `/v1/jobs/:id/events` | SSE: `progress` events, then `done` | translation:use / `translate` |
+| POST | `/v1/jobs/:id/cancel` | → `TranslationJobDto` (finished units are kept) | translation:use / `translate` |
+| POST | `/v1/jobs/:id/retry` | → `TranslationJobDto` (failed and cancelled units re-queued) | translation:use / `translate` |
+
+Job callbacks are signed: `XY-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`
+([details](TRANSLATION.md#callbacks)).
+
+```bash
+curl https://api.ai.example.com/v1/translate \
+  -H "Authorization: Bearer $XYAI_API_KEY" -H "Content-Type: application/json" \
+  -d '{"source_lang":"en","target_lang":"de","segments":[{"id":"s1","text":"Click <b>Save</b>, {name}."}]}'
+```
+
+### Translation management (dashboard, camelCase)
+| Method | Path | Notes | Permission |
+|---|---|---|---|
+| GET | `/v1/translation/models` | MT models with license, status, loaded state | translation:use |
+| GET | `/v1/translation/catalog` | Installable models from the MT service | super admin |
+| POST | `/v1/translation/models/install` | `{ repo, revision?, force? }` → `202 { jobId, modelId }` (worker job) | super admin |
+| PATCH | `/v1/translation/models/:id` | `{ isEnabled?, acknowledgeLicense? }`. Enabling needs an acknowledged license (`409 LICENSE_REVIEW_REQUIRED`). | super admin |
+| DELETE | `/v1/translation/models/:id` | Removes the model from the service | super admin |
+| POST | `/v1/translation/models/:id/load`, `/unload` | Memory management | super admin |
+| POST | `/v1/translation/models/sync` | Re-read the service's models and TranslateGemma models in Ollama | super admin |
+| GET | `/v1/translation/service` | Service status, CPU/RSS, install progress | super admin |
+| GET / PUT | `/v1/translation/llm-languages` | Languages offered for LLM translation | read: translation:use; write: super admin |
+| GET / POST | `/v1/translation/routes` | Language-pair routes (`scope`: `PLATFORM` or `ORGANIZATION`) | read: translation:use; write: translation:manage (platform: super admin) |
+| PATCH / DELETE | `/v1/translation/routes/:id` | | as above |
+| GET / PUT | `/v1/translation/settings` | Organization defaults: engine, LLM, formality, style guide, cache, retention, webhook URL and secret | read: translation:use; write: translation:manage |
+| GET | `/v1/translation/stats?from&to&interval` | Volume, throughput, failures, per-model comparison, job counts | translation:use |
+| GET / POST | `/v1/translation/glossaries` | Glossaries (one language pair each) | read: translation:use (API keys allowed); write: translation:manage |
+| GET / PATCH / DELETE | `/v1/translation/glossaries/:id` | | as above |
+| GET / POST | `/v1/translation/glossaries/:id/terms` | Paged, `?q=` search | as above |
+| PATCH / DELETE | `/v1/translation/glossaries/:id/terms/:termId` | | translation:manage |
+| POST | `/v1/translation/glossaries/:id/import` | `{ format: csv\|tsv\|json\|tmx, content, replace }` → `importResult` | translation:manage |
+| GET | `/v1/translation/glossaries/:id/export` | CSV | translation:use |
+| GET / POST | `/v1/translation/memory` | TM entries (`?sourceLang&targetLang&q&cursor`) | read: translation:use; write: translation:manage |
+| PATCH / DELETE | `/v1/translation/memory/:id` | | translation:manage |
+| POST | `/v1/translation/memory/search` | Fuzzy matches with scores | translation:use (API keys allowed) |
+| POST | `/v1/translation/memory/import` | TMX/CSV/TSV/JSON | translation:manage |
+| GET | `/v1/translation/memory/export?sourceLang&targetLang` | TMX | translation:use |

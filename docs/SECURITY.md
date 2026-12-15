@@ -19,8 +19,9 @@ go with them.
 
 - Format `xyai_sk_` + 32 random bytes (base64url). Shown once at creation.
 - Stored as HMAC-SHA256 with `API_KEY_PEPPER`; a database leak alone does not allow brute-forcing keys.
-- Bound to one organization; scoped (`chat`, `embeddings`, `models:read`), optionally expiring,
-  revocable and rotatable. Dashboard-only routes reject API keys.
+- Bound to one organization; scoped (`chat`, `embeddings`, `models:read`, `translate`,
+  `ai_translate`), optionally expiring, revocable and rotatable. Dashboard-only routes reject API
+  keys. A `translate` key can only use MT: `engine: "auto"` never falls back to an LLM for it.
 
 ## Tenant isolation
 
@@ -61,6 +62,12 @@ creation time and again at connection time through a guarded DNS lookup (defeats
 (super admin only) may use internal URLs such as `http://ollama:11434`. `ALLOW_PRIVATE_PROVIDER_URLS`
 lifts the restriction for organization providers; keep it `false` in production.
 
+Translation job callbacks follow the same rule: `callback_url` and the organization webhook URL
+must be public `https://` addresses. The check runs when the URL is saved and again, through the
+guarded lookup, at delivery. Redirects are not followed. `ALLOW_PRIVATE_WEBHOOK_URLS` is for
+development only. Callbacks are signed with HMAC-SHA256 (`XY-Signature`, timestamped). Signing
+secrets are encrypted at rest; only a hint is shown after saving.
+
 ## Data egress policy
 
 Organizations start with `allowExternalProviders = false`: only self-hosted models can be used, and
@@ -72,13 +79,26 @@ prompt to a third party. Enabling external providers is an explicit, audit-logge
 - Only Nginx publishes a port. Postgres, Redis and Ollama bind to `127.0.0.1` on the host (for
   administration over SSH) and to the internal Docker network.
 - **Never expose Ollama publicly**: it has no authentication.
+- **Never expose the MT service (`translate`) publicly** either. It has no tenancy, and model
+  installs and deletes are only protected by the optional `MT_API_TOKEN`. Set that token, and the
+  same value as `TRANSLATE_API_TOKEN` in the API and worker, as defence in depth on the internal
+  network.
 - Redis requires a password; Postgres uses a generated password.
+
+## Model licenses
+
+MT models start disabled. Enabling one requires a super admin's recorded license acknowledgement
+(user and time are stored, and the action is audited). Non-commercial licenses (for example
+CC-BY-NC-4.0 for NLLB) are refused unless `ALLOW_NON_COMMERCIAL_MT_MODELS=true`. A license change
+found on resync clears the acknowledgement and disables the model.
 
 ## Audit log
 
 Security-relevant actions are recorded per organization (and platform-wide with a null organization):
 logins and failures, session reuse detection, member and role changes, invitations, API key
-create/rotate/revoke, provider and model changes, settings changes, Ollama operations, retention purges.
+create/rotate/revoke, provider and model changes, settings changes, Ollama operations, retention purges,
+MT model installs, license acknowledgements, enable/disable and deletes, translation route and
+settings changes, glossary and translation-memory imports.
 
 ## Operator checklist (production)
 
@@ -89,6 +109,9 @@ create/rotate/revoke, provider and model changes, settings changes, Ollama opera
 - [ ] Confirm Ollama, Postgres and Redis ports are not reachable from the internet (`ss -tlnp`, firewall).
 - [ ] Configure database backups and test a restore.
 - [ ] Remove `BOOTSTRAP_ADMIN_PASSWORD` from the environment after the first boot.
+- [ ] Set `TRANSLATE_API_TOKEN` / `MT_API_TOKEN`; confirm the `translate` service has no domain or public port.
+- [ ] Keep `ALLOW_NON_COMMERCIAL_MT_MODELS=false` and `ALLOW_PRIVATE_WEBHOOK_URLS=false` unless you know why not.
+- [ ] Review each MT model's license on its model card before acknowledging it.
 
 ## Reporting
 

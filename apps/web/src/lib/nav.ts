@@ -5,18 +5,26 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  BookA,
   Boxes,
+  Cpu,
   CreditCard,
+  Database,
+  FlaskConical,
   Gauge,
   KeyRound,
   LayoutDashboard,
   LayoutTemplate,
+  Languages,
+  ListChecks,
   MessageSquare,
   MessagesSquare,
   Network,
   Plug,
+  Route,
   ScrollText,
   Settings,
+  SlidersHorizontal,
   Users,
   Workflow,
   Wrench,
@@ -30,6 +38,8 @@ export interface NavItem {
   /** Hide unless the active role has this permission. */
   permission?: Permission;
   superAdminOnly?: boolean;
+  /** Active only on this exact path, not on sub-paths (section overviews). */
+  exact?: boolean;
   /** Planned feature: links to /soon/<key> and shows a "Soon" tag. */
   soon?: boolean;
 }
@@ -118,6 +128,19 @@ export const NAV: NavSection[] = [
     items: [
       { label: 'Overview', href: '/', icon: LayoutDashboard },
       { label: 'AI Chat', href: '/chat', icon: MessageSquare, permission: 'chat:use' },
+    ],
+  },
+  {
+    title: 'Translate',
+    items: [
+      { label: 'Overview', href: '/translation', icon: Languages, permission: 'translation:use', exact: true },
+      { label: 'Playground', href: '/translation/playground', icon: FlaskConical, permission: 'translation:use' },
+      { label: 'Jobs', href: '/translation/jobs', icon: ListChecks, permission: 'translation:use' },
+      { label: 'Engines', href: '/translation/engines', icon: Cpu, permission: 'translation:use' },
+      { label: 'Language Pairs', href: '/translation/routes', icon: Route, permission: 'translation:use' },
+      { label: 'Glossaries', href: '/translation/glossaries', icon: BookA, permission: 'translation:use' },
+      { label: 'Translation Memory', href: '/translation/memory', icon: Database, permission: 'translation:use' },
+      { label: 'Settings', href: '/translation/settings', icon: SlidersHorizontal, permission: 'translation:use' },
     ],
   },
   {

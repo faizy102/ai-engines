@@ -85,6 +85,30 @@ export function frameToChatEvent(frame: SseFrame): ChatStreamEvent | null {
 }
 
 /**
+ * GETs an event-stream endpoint with the normal auth headers (EventSource cannot send them) and
+ * yields raw frames until the server ends the stream. Errors before the stream opens are thrown
+ * as ApiError.
+ */
+export async function* streamEvents(
+  path: string,
+  options: { signal?: AbortSignal; fetchImpl?: RequestOptions['fetchImpl'] } = {},
+): AsyncGenerator<SseFrame> {
+  const res = await authorizedFetch(path, {
+    method: 'GET',
+    headers: { Accept: 'text/event-stream' },
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!res.ok || !contentType.includes('text/event-stream')) {
+    if (res.ok) throw new ApiError(res.status, 'UNKNOWN', 'Expected an event stream from the server');
+    throw await toApiError(res);
+  }
+  if (!res.body) throw new ApiError(res.status, 'UNKNOWN', 'Empty response stream');
+  yield* readSseStream(res.body);
+}
+
+/**
  * POSTs to a chat streaming endpoint and yields typed events as they arrive. Errors that happen
  * before the stream opens (validation, auth, queue full…) are thrown as ApiError.
  */

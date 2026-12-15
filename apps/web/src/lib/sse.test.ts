@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api-client';
-import { createSseParser, frameToChatEvent, readSseStream, streamChat } from './sse';
+import { createSseParser, frameToChatEvent, readSseStream, streamChat, streamEvents } from './sse';
 
 function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
@@ -113,5 +113,34 @@ describe('streamChat', () => {
     const gen = streamChat('/v1/conversations/x/messages', { content: 'hi' }, { fetchImpl });
     await expect(gen.next()).rejects.toMatchObject({ name: 'ApiError', code: 'QUEUE_FULL', status: 503 });
     expect(ApiError).toBeDefined();
+  });
+});
+
+describe('streamEvents', () => {
+  it('GETs an event stream with Accept: text/event-stream and yields raw frames', async () => {
+    let seen: { method?: string; accept?: string } = {};
+    const fetchImpl = async (_url: string | URL | Request, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seen = { method: init?.method, accept: headers.Accept };
+      return new Response(streamOf(['event: progress\ndata: {"status":"RUNNING"}\n\n', 'event: done\ndata: {"status":"COMPLETED"}\n\n']), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    };
+    const frames = await collect(streamEvents('/v1/jobs/x/events', { fetchImpl }));
+    expect(seen).toEqual({ method: 'GET', accept: 'text/event-stream' });
+    expect(frames).toEqual([
+      { event: 'progress', data: '{"status":"RUNNING"}' },
+      { event: 'done', data: '{"status":"COMPLETED"}' },
+    ]);
+  });
+
+  it('throws ApiError for a JSON error response', async () => {
+    const fetchImpl = async () =>
+      new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Job not found' } }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      });
+    await expect(streamEvents('/v1/jobs/x/events', { fetchImpl }).next()).rejects.toMatchObject({ name: 'ApiError', code: 'NOT_FOUND' });
   });
 });

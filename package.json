@@ -21,6 +21,7 @@
     "db:seed": "pnpm --filter @xy/database seed",
     "admin:create": "pnpm --filter @xy/api admin:create",
     "benchmark": "pnpm --filter @xy/api benchmark",
+    "benchmark:translate": "pnpm --filter @xy/api translate-benchmark",
     "infra:dev": "docker compose --profile dev up -d",
     "infra:down": "docker compose --profile dev down"
   },

@@ -22,18 +22,21 @@ succeeds.
 
 | Service | Limit (env var) | Notes |
 | --- | --- | --- |
-| ollama | 10 GB (`OLLAMA_MEMORY_LIMIT`) | One model loaded at a time (`OLLAMA_MAX_LOADED_MODELS=1`), one request at a time (`OLLAMA_NUM_PARALLEL=1`), q8_0 KV cache, 8K context. |
+| ollama | 8 GB (`OLLAMA_MEMORY_LIMIT`) | One model loaded at a time (`OLLAMA_MAX_LOADED_MODELS=1`), one request at a time (`OLLAMA_NUM_PARALLEL=1`), q8_0 KV cache, 8K context. |
+| translate | 2.5 GB (`TRANSLATE_MEMORY_LIMIT`) | XY Translate MT service: at most 2 INT8 models loaded (LRU), idle models unloaded after 15 minutes. |
 | postgres | 2 GB (`POSTGRES_MEMORY_LIMIT`) | Tuned for a small host in `docker-compose.yml`. |
 | redis | 320 MB | `maxmemory 256mb`, `noeviction` (holds queues and locks, not cache). |
 | api | 768 MB (`API_MEMORY_LIMIT`) | |
 | worker | 512 MB (`WORKER_MEMORY_LIMIT`) | |
 | web | 512 MB (`WEB_MEMORY_LIMIT`) | |
 | nginx | 64 MB | |
-| **Total** | **≈ 14.2 GB** | ≈ 1.8 GB left for the OS and EasyPanel. |
+| **Total** | **≈ 14.7 GB** | ≈ 1.3 GB left for the OS and EasyPanel. |
 
-`OLLAMA_CPUS` (default 3.5) leaves some CPU for the API and database. If you add the translation
-service later, budget its memory from Ollama's share; the shared inference pool keeps LLM and MT from
-running at the same time (see [TRANSLATION.md](TRANSLATION.md)).
+`OLLAMA_CPUS` (default 3.5) leaves some CPU for the API and database. The MT service's memory comes
+out of Ollama's former 10 GB share. With `HOST_INFERENCE_CONCURRENCY=1`, the shared inference pool
+keeps LLM and MT from running at the same time (see [TRANSLATION.md](TRANSLATION.md#resource-management-16-gb-no-gpu)).
+`qwen3.5:4b` fits in 8 GB at 8K context. For larger chat models, lower the MT limit or stop the
+`translate` service instead.
 
 These limits fit the default models (`qwen3.5:4b` chat, `qwen3-embedding:0.6b` embeddings). How many
 users this host can serve is **not known until measured**: run the benchmark (below) on the server.
@@ -110,6 +113,7 @@ Before either: install EasyPanel and generate the secrets.
 | Postgres (any name, e.g. `aiservicedb`) | Postgres | image `pgvector/pgvector:pg17` | none |
 | Redis (e.g. `redis`) | Redis | default image | none |
 | `ollama` | App | Docker image `ollama/ollama:latest` | **none, ever** |
+| `translate` | App | this repo, Dockerfile `Dockerfile`, build path `/services/translate` | **none, ever** |
 | `migrate` | App | this repo, Dockerfile, `APP=migrate` | none |
 | `api` | App | this repo, Dockerfile, `APP=api` | `api.ai.example.com` → port `4000` |
 | `worker` | App | this repo, Dockerfile, `APP=worker` | none |
@@ -152,7 +156,7 @@ Credentials tab of a database shows its internal host and its full internal conn
      ```
 
    - Storage: a **Volume** mounted at `/root/.ollama`, so models survive redeploys.
-   - Resources: memory limit 10240 MB, CPU limit 3.5.
+   - Resources: memory limit 8192 MB, CPU limit 3.5.
 
    Deploy. Never give it a domain or a published port, because Ollama has no authentication.
    The other services reach it at `http://<project>_ollama:11434`.
@@ -174,9 +178,12 @@ Credentials tab of a database shows its internal host and its full internal conn
    DEFAULT_CHAT_MODEL=qwen3.5:4b
    DEFAULT_EMBEDDING_MODEL=qwen3-embedding:0.6b
    OLLAMA_PULL_ALLOWLIST=qwen3.5:*,qwen3-embedding:*
+   TRANSLATE_BASE_URL=http://<project>_translate:8000
+   TRANSLATE_API_TOKEN=<same random value as MT_API_TOKEN in the translate service>
    ```
 
-   `api` and `worker` must have identical secrets.
+   `api` and `worker` must have identical secrets. Leave out the two `TRANSLATE_*` lines if you do
+   not run the MT service: LLM translation still works and MT models show as unavailable.
 6. **Git apps.** Add each of `migrate`, `api`, `worker` and `web` as an **App** service with the
    same source and build settings:
    - Source: GitHub `faizy102/ai-engines` (or Git `https://github.com/faizy102/ai-engines.git`),
@@ -204,6 +211,7 @@ Credentials tab of a database shows its internal host and its full internal conn
     secrets in a password manager.
 11. **Measure.** Open the `api` service console, or over SSH use `docker exec`, and run
     `node dist/cli/benchmark.js --model qwen3.5:4b --concurrency 1,2` (see below).
+12. **Translation (optional).** Follow [XY Translate](#xy-translate) below to add the MT service.
 
 Updates: deploy `migrate` first, then `api`, `worker` and `web`. With GitHub auto-deploy, all of
 them start at once. That is fine for most changes, but deploy by hand, in order, when an update
@@ -279,6 +287,68 @@ first token, latency p50/p95, generation tokens/s, aggregate throughput and mode
 concurrency level. Use the numbers to set `HOST_INFERENCE_CONCURRENCY` (raise it only if aggregate
 throughput improves without unacceptable latency), `INFERENCE_QUEUE_MAX_SIZE` and
 `INFERENCE_QUEUE_MAX_WAIT_MS`. Publish capacity figures only from these measurements.
+
+For translation, run the translation benchmark through the API with an API key that has the
+`translate` scope, plus `ai_translate` for LLM engines:
+
+```bash
+docker compose exec api node dist/cli/translate-benchmark.js --api-url http://localhost:4000 \
+  --api-key xyai_sk_... --source en --target de --engines mt:opus-mt-en-de,mt:m2m100_418m \
+  --mt-url http://translate:8000 --mt-token "$TRANSLATE_API_TOKEN"
+```
+
+It reports segments/s, words/min, characters/s, latency, tag-preservation and terminology
+accuracy, chrF (with a reference test set) and the MT service's CPU and memory. It also writes
+COMET inputs and a blind human-evaluation sheet. See
+[TRANSLATION.md](TRANSLATION.md#evaluation-and-benchmarks).
+
+## XY Translate
+
+The MT service (`services/translate`) is a separate container. It has no public port and no
+domain: only the API and the worker call it, at `TRANSLATE_BASE_URL`. Models live in a volume
+mounted at `/models`.
+
+**Docker Compose.** The `translate` service is part of every profile. `docker compose --profile
+cpu up -d --build` builds and starts it; the app services already get
+`TRANSLATE_BASE_URL=http://translate:8000`. Locally, `docker compose --profile dev up -d translate`
+exposes it on `127.0.0.1:8100`. Set `TRANSLATE_BASE_URL=http://localhost:8100` in `.env`.
+
+**EasyPanel.**
+
+1. Add an **App** service named `translate`:
+   - Source: the same repository and branch. Build path `/services/translate`, build type
+     **Dockerfile**, file `Dockerfile`.
+   - Environment:
+
+     ```bash
+     MT_MODELS_DIR=/models
+     MT_API_TOKEN=<random, e.g. openssl rand -hex 24>
+     MT_MAX_LOADED_MODELS=2
+     MT_IDLE_UNLOAD_SECONDS=900
+     MT_INTRA_THREADS=3
+     MT_MAX_CONCURRENT_REQUESTS=2
+     MT_ALLOW_NON_COMMERCIAL=false
+     ```
+
+   - Storage: a **Volume** mounted at `/models`.
+   - Resources: memory limit 2560 MB, CPU limit 3. Lower Ollama's memory limit to 8192 MB.
+   - No domain and no published port.
+2. Add `TRANSLATE_BASE_URL=http://<project>_translate:8000` and `TRANSLATE_API_TOKEN=<the same
+   token>` to `api` and `worker`, then deploy both. For example, in project `products_staging`
+   the URL is `http://products_staging_translate:8000`.
+3. Sign in as super admin.
+   1. Open **Translate → Engines** and install models from the catalog. Start with
+      `Helsinki-NLP/opus-mt-en-de` (about 300 MB download) or `facebook/m2m100_418M` (about 2 GB
+      download, about 500 MB as INT8).
+   2. When the install finishes, review each model's license, tick the acknowledgement and
+      enable it.
+4. Optional: in **Providers → Local Ollama**, pull `translategemma:4b`. The worker registers it as an
+   MT engine (disabled until its license is acknowledged). It shares Ollama's memory with the chat
+   model, so with one loaded model at a time, switching between them costs a reload.
+5. Measure with the translation benchmark (above) before promising throughput.
+
+`ALLOW_NON_COMMERCIAL_MT_MODELS` (API and worker) and `MT_ALLOW_NON_COMMERCIAL` (service) unlock
+NLLB and other non-commercial models. Set them only for non-commercial deployments.
 
 ## Upgrades
 
