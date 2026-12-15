@@ -167,7 +167,8 @@ def create_app(settings: Settings | None = None, service: Service | None = None)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        settings.models_dir.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            settings.models_dir.mkdir(parents=True, exist_ok=True)
         removed = cleanup_stale_if_idle(settings.models_dir)
         if removed:
             log.info("removed leftovers of interrupted installs: %s", removed)

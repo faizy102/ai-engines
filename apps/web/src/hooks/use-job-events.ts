@@ -57,9 +57,9 @@ export function useJobEvents(jobId: string, active: boolean): LiveState {
             queryClient.setQueryData(qk.translationJob(org, jobId), job);
             if (frame.event === 'done') {
               finished = true;
-              void queryClient.invalidateQueries({ queryKey: ['org', org, 'translation', 'jobs', 'results', jobId] });
-              void queryClient.invalidateQueries({ queryKey: ['org', org, 'translation', 'jobs', 'list'] });
-              void queryClient.invalidateQueries({ queryKey: ['org', org, 'translation', 'stats'] });
+              void queryClient.invalidateQueries({ queryKey: qk.translationJobResultsAll(org, jobId) });
+              void queryClient.invalidateQueries({ queryKey: qk.translationJobLists(org) });
+              void queryClient.invalidateQueries({ queryKey: qk.translationStatsAll(org) });
             }
           }
           if (!received) failures++;

@@ -30,10 +30,13 @@ export const qk = {
   translation: (org: Org) => ['org', org, 'translation'] as const,
   translationLanguages: (org: Org, params: { source?: string; target?: string; engine?: string }) =>
     ['org', org, 'translation', 'languages', params] as const,
+  translationStatsAll: (org: Org) => ['org', org, 'translation', 'stats'] as const,
   translationStats: (org: Org, params: { from: string; to: string; interval: string }) => ['org', org, 'translation', 'stats', params] as const,
   translationJobs: (org: Org) => ['org', org, 'translation', 'jobs'] as const,
+  translationJobLists: (org: Org) => ['org', org, 'translation', 'jobs', 'list'] as const,
   translationJobList: (org: Org, params: { status?: string }) => ['org', org, 'translation', 'jobs', 'list', params] as const,
   translationJob: (org: Org, id: string) => ['org', org, 'translation', 'jobs', 'detail', id] as const,
+  translationJobResultsAll: (org: Org, id: string) => ['org', org, 'translation', 'jobs', 'results', id] as const,
   translationJobResults: (org: Org, id: string, params: { targetLang?: string; status?: string }) =>
     ['org', org, 'translation', 'jobs', 'results', id, params] as const,
   mtModels: (org: Org) => ['org', org, 'translation', 'mt-models'] as const,

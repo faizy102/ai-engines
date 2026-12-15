@@ -202,3 +202,7 @@ export async function downloadFromApi(path: string, fallbackName: string, query?
   const blob = await res.blob();
   downloadBlob(blob, fileNameFromDisposition(res.headers.get('content-disposition'), fallbackName));
 }
+
+export function exportGlossary(g: { id: string; name: string }) {
+  return downloadFromApi(`/v1/translation/glossaries/${g.id}/export`, `${g.name.replace(/[^\w.-]+/g, '_') || 'glossary'}.csv`);
+}

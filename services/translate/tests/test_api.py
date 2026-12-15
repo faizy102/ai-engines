@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -376,3 +377,16 @@ def test_busy_model_is_not_evicted_until_released(make_client, models_dir) -> No
     # releasing m1 brings the count back to the limit (m1 is least recently used)
     assert [x["id"] for x in reg.loaded_info()] == ["m2"]
     assert a1._loaded is False
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_read_only_models_dir_still_serves(make_client, models_dir) -> None:
+    write_model(models_dir, "stub-a")
+    models_dir.chmod(0o555)
+    try:
+        c = make_client()
+        assert _translate(c).status_code == 200
+        r = c.post("/v1/models/install", json={"repo": "Helsinki-NLP/opus-mt-en-de"})
+        assert r.status_code == 500 and r.json()["error"]["code"] == "MODELS_DIR_NOT_WRITABLE"
+    finally:
+        models_dir.chmod(0o755)

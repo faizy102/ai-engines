@@ -265,7 +265,11 @@ def cleanup_stale(models_dir: Path) -> list[str]:
 
 
 def cleanup_stale_if_idle(models_dir: Path) -> list[str]:
-    fd = _try_lock(models_dir)
+    try:
+        fd = _try_lock(models_dir)
+    except OSError as exc:  # e.g. a read-only models volume: serving still works
+        log.warning("cannot lock %s (%s); skipping cleanup, installs will fail", models_dir, exc)
+        return []
     if fd is None:
         return []
     try:
@@ -339,7 +343,12 @@ class InstallManager:
                 raise InstallError(
                     409, "ALREADY_INSTALLED", f"{model_id} is already installed; pass force=true to reinstall"
                 )
-            fd = _try_lock(self.settings.models_dir)
+            try:
+                fd = _try_lock(self.settings.models_dir)
+            except OSError as exc:
+                raise InstallError(
+                    500, "MODELS_DIR_NOT_WRITABLE", f"cannot write to {self.settings.models_dir}: {exc}"
+                ) from exc
             if fd is None:
                 raise InstallError(409, "INSTALL_IN_PROGRESS", "another process (CLI?) is installing a model")
             job = InstallJob(model_id=model_id, repo=repo, force=force, previous=self._jobs.get(model_id))
@@ -541,6 +550,21 @@ def _dir_size(path: Path) -> int:
     return total
 
 
+def _flush_page_cache(directory: Path) -> None:
+    """Write back and drop the page cache of freshly downloaded files.
+
+    Under a container memory limit, gigabytes of dirty page cache from the download plus
+    the converter's own memory pushed the converter into swap (8x slower in tests).
+    """
+    for f in directory.iterdir():
+        if not f.is_file():
+            continue
+        with contextlib.suppress(OSError), open(f, "rb") as fh:
+            os.fsync(fh.fileno())
+            if hasattr(os, "posix_fadvise"):
+                os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
 def install_worker(spec: dict[str, Any], emit: Callable[..., None]) -> dict[str, Any]:
     settings = Settings.from_env()
     apply_process_env(settings)
@@ -584,6 +608,7 @@ def install_worker(spec: dict[str, Any], emit: Callable[..., None]) -> dict[str,
             poller.join(timeout=5)
         download_s = time.time() - t0
         download_bytes = sum(f.stat().st_size for f in snapshot.iterdir() if f.is_file())
+        _flush_page_cache(snapshot)
         emit(event="progress", phase="downloading", completed=total or download_bytes, total=total or download_bytes)
         rss_after_download = _current_rss_bytes()
 
