@@ -41,8 +41,9 @@ and the Docker VM had 4 GB RAM.
 - **Capacity measurement on the target server** (Hostinger KVM 4) with `qwen3.5:4b`, then tune
   `HOST_INFERENCE_CONCURRENCY` and the queue limits. No capacity claims until then.
 - **Browser end-to-end tests** (for example Playwright) for the dashboard. The web app has unit tests
-  and passes typecheck and production build, and the API it calls is integration-tested, but the UI
-  has not been driven in a browser by automated tests.
+  and passes typecheck and production build, and the API it calls is integration-tested. One
+  scripted Chrome run (sign-in, reload, organization, streamed chat) passed during the EasyPanel
+  check, but there is no automated browser suite in the repository yet.
 - **Embeddings with a real model**: `/v1/embeddings` is implemented and adapter-tested; pull
   `qwen3-embedding:0.6b` and exercise it before Phase 2 relies on it.
 - **Email delivery and password reset**: invitations produce a copyable link (no SMTP yet). There is
@@ -61,15 +62,16 @@ and the Docker VM had 4 GB RAM.
 
 ## Blocked
 
-- **EasyPanel deployment test**: needs access to the EasyPanel server. `docker-compose.easypanel.yml`
-  was run locally the way EasyPanel runs it (`docker compose up --build -d`, no published ports).
-  Through Nginx, with Traefik's headers simulated, these all worked:
-  - migrations;
-  - bootstrap admin sign-in and refresh rotation (Secure cookie);
-  - sign-up refused when disabled;
-  - organization creation;
-  - Ollama healthy, worker online, no alerts.
-
-  Still untested on a real panel: EasyPanel's Git checkout and its domain routing to `nginx:80`.
-  Steps: [DEPLOYMENT.md](DEPLOYMENT.md#easypanel).
+- **EasyPanel deployment test**: needs access to the EasyPanel server. Steps:
+  [DEPLOYMENT.md](DEPLOYMENT.md#easypanel). Both layouts were verified locally on 2026-12-15.
+  - **Separate services:** images were built EasyPanel's way (`APP` build argument, no stage
+    target, unrelated build arguments passed in). Postgres, Redis and Ollama were reached through
+    `<project>_<service>` hostnames, with connection URLs in the format EasyPanel shows
+    (`?sslmode=disable`). Migrations succeeded. In Chrome, with web and API on separate origins
+    of the same site: sign-in, refresh after reload (`SameSite=Strict` Secure cookie on the API
+    origin), organization creation, and a streamed chat with `qwen3.5:0.8b`.
+  - **One Compose service:** `docker-compose.easypanel.yml` with `docker compose up --build -d`
+    and no published ports, exercised through Nginx with Traefik's headers simulated.
+  - **Not yet tested on a real panel:** EasyPanel's Git checkout, its build-argument passing,
+    and its domain routing.
 - **GPU profile test**: needs a host with an NVIDIA GPU and `nvidia-container-toolkit`.
