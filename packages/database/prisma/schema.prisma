@@ -462,6 +462,8 @@ model UsageRecord {
   segments         Int           @default(0)
   characters       Int           @default(0)
   words            Int           @default(0)
+  /// Segments answered from the translation cache (included in `segments`).
+  cachedSegments   Int           @default(0) @map("cached_segments")
   queueWaitMs      Int?          @map("queue_wait_ms")
   ttftMs           Int?          @map("ttft_ms")
   durationMs       Int?          @map("duration_ms")

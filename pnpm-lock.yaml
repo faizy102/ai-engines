@@ -358,6 +358,33 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/translation:
+    dependencies:
+      '@xy/ai-core':
+        specifier: workspace:*
+        version: link:../ai-core
+      '@xy/authentication':
+        specifier: workspace:*
+        version: link:../authentication
+      '@xy/database':
+        specifier: workspace:*
+        version: link:../database
+      '@xy/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@xy/shared':
+        specifier: workspace:*
+        version: link:../shared
+      bullmq:
+        specifier: ^6.7.14
+        version: 6.7.14(ioredis@5.11.1)(pg@8.23.1)
+      ioredis:
+        specifier: ^5.11.1
+        version: 5.11.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/ui:
     dependencies:
       class-variance-authority:
