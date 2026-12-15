@@ -142,7 +142,7 @@ const PLACEHOLDER_RES: Array<[RegExp, SpanKind, number]> = [
 const URL_RE = /\b(?:(?:https?|ftp):\/\/|www\.)[^\s<>"'`{}|\\^]+/gi;
 const EMAIL_RE = /(?:mailto:)?\b[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}\b/g;
 const ESCAPE_RE = /\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2}|[nrtbfv0'"\\/])/g;
-const NUMBER_RE = /(?<![\p{L}\p{N}_])[-+]?\d+(?:[.,  ]\d+)*(?![\p{L}\p{N}_])/gu;
+const NUMBER_RE = /(?<![\p{L}\p{N}_])[-+]?\d+(?:[.,\u00a0\u202f]\d+)*(?![\p{L}\p{N}_])/gu;
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -494,7 +494,7 @@ export function restore(output: string, p: Protected): RestoreResult {
   // Tidy spacing engines add inside tags: "<b> Welt </b>" → "<b>Welt</b>" when the source had none.
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
-    if (typeof piece === 'string') continue;
+    if (piece === undefined || typeof piece === 'string') continue;
     const role = roleOf(piece);
     if (role === 'open' && !piece.wsAfter && typeof pieces[i + 1] === 'string') pieces[i + 1] = (pieces[i + 1] as string).replace(/^[ \t]+/, '');
     if (role === 'close' && !piece.wsBefore && typeof pieces[i - 1] === 'string') pieces[i - 1] = (pieces[i - 1] as string).replace(/[ \t]+$/, '');
@@ -562,7 +562,7 @@ export function plainText(p: Protected): string {
 
 // ---------------------------------------------------------------- lines
 
-const LINE_BREAK_RE = /\r\n|[\n\r  ]/g;
+const LINE_BREAK_RE = /\r\n|[\n\r\u2028\u2029]/g;
 
 export function splitLines(text: string): { lines: string[]; breaks: string[] } {
   const lines: string[] = [];

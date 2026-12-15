@@ -6,8 +6,12 @@ import {
   createRedis,
   ModelRouter,
   QUEUES,
+  type MtInstallJob,
   type OllamaPullJob,
+  type TranslationJobData,
+  type TranslationWebhookData,
 } from '@xy/platform';
+import { createTranslationRuntime, runtimeOptionsFromEnv, type TranslationRuntime } from '@xy/translation';
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { ApiEnv } from './config/env';
@@ -23,7 +27,14 @@ export interface AppDeps {
   health: ProviderHealthTracker;
   gateway: InferenceGateway;
   router: ModelRouter;
-  queues: { ollama: Queue<OllamaPullJob>; maintenance: Queue };
+  queues: {
+    ollama: Queue<OllamaPullJob>;
+    maintenance: Queue;
+    translation: Queue<TranslationJobData>;
+    translationWebhooks: Queue<TranslationWebhookData>;
+    translateAdmin: Queue<MtInstallJob>;
+  };
+  translation: TranslationRuntime;
   cancellations: CancellationRegistry;
   close(): Promise<void>;
 }
@@ -51,7 +62,11 @@ export function createDeps(env: ApiEnv): AppDeps {
   const queues = {
     ollama: createQueue<OllamaPullJob>(QUEUES.OLLAMA, bullConnection),
     maintenance: createQueue(QUEUES.MAINTENANCE, bullConnection),
+    translation: createQueue<TranslationJobData>(QUEUES.TRANSLATION, bullConnection),
+    translationWebhooks: createQueue<TranslationWebhookData>(QUEUES.TRANSLATION_WEBHOOKS, bullConnection),
+    translateAdmin: createQueue<MtInstallJob>(QUEUES.TRANSLATE_ADMIN, bullConnection),
   };
+  const translation = createTranslationRuntime({ db, scheduler, gateway, router, keyring, ...runtimeOptionsFromEnv(env) });
   const cancellations = new CancellationRegistry(redis, subscriber);
 
   return {
@@ -64,9 +79,10 @@ export function createDeps(env: ApiEnv): AppDeps {
     gateway,
     router,
     queues,
+    translation,
     cancellations,
     async close() {
-      await Promise.allSettled([queues.ollama.close(), queues.maintenance.close()]);
+      await Promise.allSettled(Object.values(queues).map((q) => q.close()));
       await cancellations.close();
       await db.$disconnect();
       redis.disconnect();

@@ -3,7 +3,7 @@
 # Same production stack as `docker-compose.yml --profile cpu`, adapted to EasyPanel:
 #   - no profiles: EasyPanel runs `docker compose up --build -d`, so every service here starts;
 #   - no published ports: EasyPanel's Traefik owns 80/443 and routes your domain to `nginx:80`.
-#     Postgres, Redis and Ollama stay on the internal Compose network only;
+#     Postgres, Redis, Ollama and the MT service stay on the internal Compose network only;
 #   - the Nginx config is baked into a small image instead of a bind mount;
 #   - COOKIE_SECURE is always true (EasyPanel serves the domain over HTTPS).
 # Steps: docs/DEPLOYMENT.md#easypanel. Keep service settings in step with docker-compose.yml.
@@ -39,6 +39,17 @@ x-app-env: &app-env
   INFERENCE_QUEUE_MAX_WAIT_MS: ${INFERENCE_QUEUE_MAX_WAIT_MS:-180000}
   RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-10}
   RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-120}
+  # XY Translate
+  TRANSLATE_BASE_URL: ${TRANSLATE_BASE_URL:-http://translate:8000}
+  TRANSLATE_API_TOKEN: ${TRANSLATE_API_TOKEN:-}
+  MT_USES_HOST_POOL: ${MT_USES_HOST_POOL:-true}
+  TRANSLATE_CHUNK_SIZE: ${TRANSLATE_CHUNK_SIZE:-16}
+  TRANSLATE_LLM_BATCH_SIZE: ${TRANSLATE_LLM_BATCH_SIZE:-8}
+  TRANSLATE_SYNC_MAX_SEGMENTS: ${TRANSLATE_SYNC_MAX_SEGMENTS:-100}
+  TRANSLATE_SYNC_MAX_CHARS: ${TRANSLATE_SYNC_MAX_CHARS:-20000}
+  TRANSLATE_JOB_MAX_SEGMENTS: ${TRANSLATE_JOB_MAX_SEGMENTS:-10000}
+  TRANSLATE_JOB_MAX_UNITS: ${TRANSLATE_JOB_MAX_UNITS:-50000}
+  ALLOW_NON_COMMERCIAL_MT_MODELS: ${ALLOW_NON_COMMERCIAL_MT_MODELS:-false}
 
 x-node-build: &node-build
   context: .
@@ -118,8 +129,31 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${OLLAMA_MEMORY_LIMIT:-10g}
+          memory: ${OLLAMA_MEMORY_LIMIT:-8g}
           cpus: ${OLLAMA_CPUS:-3.5}
+
+  # XY Translate MT service (CTranslate2 INT8). Internal network only.
+  translate:
+    build:
+      context: services/translate
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      MT_MODELS_DIR: /models
+      MT_API_TOKEN: ${TRANSLATE_API_TOKEN:-}
+      MT_MAX_LOADED_MODELS: ${MT_MAX_LOADED_MODELS:-2}
+      MT_IDLE_UNLOAD_SECONDS: ${MT_IDLE_UNLOAD_SECONDS:-900}
+      MT_INTRA_THREADS: ${MT_INTRA_THREADS:-3}
+      MT_MAX_CONCURRENT_REQUESTS: ${MT_MAX_CONCURRENT_REQUESTS:-2}
+      MT_ALLOW_NON_COMMERCIAL: ${ALLOW_NON_COMMERCIAL_MT_MODELS:-false}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - translate-models:/models
+    deploy:
+      resources:
+        limits:
+          memory: ${TRANSLATE_MEMORY_LIMIT:-2560m}
+          cpus: ${TRANSLATE_CPUS:-3}
 
   migrate:
     build:
@@ -225,3 +259,4 @@ volumes:
   pgdata:
   redisdata:
   ollama:
+  translate-models:

@@ -7,17 +7,24 @@ import {
   MAINTENANCE_JOBS,
   QUEUES,
   WORKER_HEARTBEAT_PREFIX,
+  type MtInstallJob,
   type OllamaPullJob,
+  type TranslationJobData,
+  type TranslationWebhookData,
 } from '@xy/platform';
+import { syncMtModels } from '@xy/translation';
 import { createContext } from './context';
 import { runCleanup } from './jobs/cleanup';
 import { runHealthChecks } from './jobs/health-check';
 import { runOllamaPull } from './jobs/ollama-pull';
+import { processMtInstall, processTranslationJob, processWebhook } from './jobs/translation';
+import { runTranslationCleanup } from './jobs/translation-cleanup';
+import { createWorkerTranslation } from './translation';
 
 /**
- * Background worker. Phase 1 jobs: provider health checks and catalog sync, Ollama model
- * downloads, and housekeeping/retention. Document ingestion and embeddings (Phase 2) and
- * MT jobs (XY Translate) plug into the same process and the same inference scheduler.
+ * Background worker. Jobs: provider health checks and catalog sync, Ollama model downloads,
+ * housekeeping/retention, and XY Translate (batch translation jobs, signed job callbacks,
+ * MT model installs). Translation shares the API's Redis inference scheduler.
  */
 async function main() {
   const ctx = createContext();
@@ -27,6 +34,9 @@ async function main() {
   const workerId = `${os.hostname()}-${randomUUID().slice(0, 8)}`;
 
   const maintenanceQueue = createQueue(QUEUES.MAINTENANCE, connection);
+  const translationQueue = createQueue<TranslationJobData>(QUEUES.TRANSLATION, connection);
+  const webhookQueue = createQueue<TranslationWebhookData>(QUEUES.TRANSLATION_WEBHOOKS, connection);
+  const translation = createWorkerTranslation(ctx, redis);
   await maintenanceQueue.upsertJobScheduler(
     MAINTENANCE_JOBS.HEALTH_CHECK,
     { every: env.HEALTH_CHECK_INTERVAL_SEC * 1000 },
@@ -41,11 +51,17 @@ async function main() {
   const maintenance = new Worker(
     QUEUES.MAINTENANCE,
     async (job) => {
-      if (job.name === MAINTENANCE_JOBS.HEALTH_CHECK) return runHealthChecks(ctx);
+      if (job.name === MAINTENANCE_JOBS.HEALTH_CHECK) {
+        const health = await runHealthChecks(ctx);
+        const mt = await syncMtModels(translation).catch((err: Error) => ({ error: err.message }));
+        if ('added' in mt && (mt.added.length || mt.missing.length)) log.info(mt, 'MT models changed');
+        return { ...health, mt };
+      }
       if (job.name === MAINTENANCE_JOBS.CLEANUP) {
         const res = await runCleanup(ctx);
-        log.info(res, 'cleanup finished');
-        return res;
+        const tr = await runTranslationCleanup(ctx, translationQueue);
+        log.info({ ...res, ...tr }, 'cleanup finished');
+        return { ...res, ...tr };
       }
       log.warn({ name: job.name }, 'unknown maintenance job');
       return null;
@@ -56,7 +72,23 @@ async function main() {
   // One download at a time: pulls are disk- and network-heavy on a small VPS.
   const ollama = new Worker<OllamaPullJob>(QUEUES.OLLAMA, (job) => runOllamaPull(ctx, job), { connection, concurrency: 1 });
 
-  for (const w of [maintenance, ollama]) {
+  // Translation jobs: units are claimed chunk by chunk; MT/LLM calls take scheduler slots at
+  // PRIORITY.TRANSLATION, so interactive and API requests go first on the shared CPU.
+  const translationWorker = new Worker<TranslationJobData>(QUEUES.TRANSLATION, (job) => processTranslationJob(ctx, translation, webhookQueue, job), {
+    connection,
+    concurrency: env.TRANSLATION_WORKER_CONCURRENCY,
+    lockDuration: 120_000,
+  });
+  const webhooks = new Worker<TranslationWebhookData>(QUEUES.TRANSLATION_WEBHOOKS, (job) => processWebhook(translation, job), { connection, concurrency: 4 });
+  // One model install at a time (download + conversion are disk- and CPU-heavy).
+  const translateAdmin = new Worker<MtInstallJob>(QUEUES.TRANSLATE_ADMIN, (job) => processMtInstall(ctx, translation, job), {
+    connection,
+    concurrency: 1,
+    lockDuration: 300_000,
+  });
+
+  const workers = [maintenance, ollama, translationWorker, webhooks, translateAdmin];
+  for (const w of workers) {
     w.on('failed', (job, err) => log.error({ queue: w.name, job: job?.name, err: err.message }, 'job failed'));
     w.on('error', (err) => log.error({ queue: w.name, err: err.message }, 'worker error'));
   }
@@ -81,7 +113,7 @@ async function main() {
     clearInterval(heartbeat);
     const force = setTimeout(() => process.exit(1), 30_000);
     force.unref();
-    await Promise.allSettled([maintenance.close(), ollama.close(), maintenanceQueue.close()]);
+    await Promise.allSettled([...workers.map((w) => w.close()), maintenanceQueue.close(), translationQueue.close(), webhookQueue.close()]);
     await redis.del(heartbeatKey).catch(() => undefined);
     redis.disconnect();
     connection.disconnect();

@@ -22,7 +22,7 @@ export interface QaInput {
 
 const issue = (check: QaCheck, code: string, severity: QaIssue['severity'], message: string): QaIssue => ({ check, code, severity, message });
 
-const NUM_RE = /\d+(?:[.,   ]\d+)*/g;
+const NUM_RE = /\d+(?:[.,\u00a0\u202f ]\d+)*/g;
 
 /** Digits only, so 1,234.5 / 1.234,5 / 1 234,5 compare equal. */
 function numbers(text: string): string[] {

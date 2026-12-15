@@ -20,6 +20,7 @@
     "@xy/database": "workspace:*",
     "@xy/platform": "workspace:*",
     "@xy/shared": "workspace:*",
+    "@xy/translation": "workspace:*",
     "bullmq": "^6.7.14",
     "dotenv": "^18.0.10",
     "ioredis": "^5.11.1",

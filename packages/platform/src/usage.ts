@@ -15,8 +15,15 @@ export interface UsageEntry {
   messageId?: string | null;
   target?: InferenceTarget | null;
   modelNameFallback?: string;
+  /** Provider label when there is no inference target (e.g. the MT service). */
+  providerNameFallback?: string;
   inputTokens?: number;
   outputTokens?: number;
+  /** Translation usage. */
+  segments?: number;
+  characters?: number;
+  words?: number;
+  cachedSegments?: number;
   queueWaitMs?: number | null;
   ttftMs?: number | null;
   durationMs?: number | null;
@@ -48,10 +55,14 @@ export async function recordUsage(db: Database, e: UsageEntry): Promise<boolean>
         providerId: e.target?.providerId ?? null,
         modelId: e.target?.modelId ?? null,
         providerType: e.target?.providerType ?? null,
-        providerName: e.target?.providerName ?? null,
+        providerName: e.target?.providerName ?? e.providerNameFallback ?? null,
         modelName: e.target?.alias ?? e.modelNameFallback ?? 'unknown',
         inputTokens: Math.max(0, Math.round(e.inputTokens ?? 0)),
         outputTokens: Math.max(0, Math.round(e.outputTokens ?? 0)),
+        segments: Math.max(0, Math.round(e.segments ?? 0)),
+        characters: Math.max(0, Math.round(e.characters ?? 0)),
+        words: Math.max(0, Math.round(e.words ?? 0)),
+        cachedSegments: Math.max(0, Math.round(e.cachedSegments ?? 0)),
         queueWaitMs: e.queueWaitMs ?? null,
         ttftMs: e.ttftMs ?? null,
         durationMs: e.durationMs ?? null,

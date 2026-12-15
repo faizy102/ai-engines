@@ -8,6 +8,8 @@ export const workerEnvSchema = baseEnvSchema.extend({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   /** Seconds between provider health checks. */
   HEALTH_CHECK_INTERVAL_SEC: z.coerce.number().int().min(15).default(60),
+  /** Translation jobs processed in parallel. Each still waits for scheduler slots per chunk. */
+  TRANSLATION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
 });
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 

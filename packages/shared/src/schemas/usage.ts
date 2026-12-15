@@ -73,6 +73,10 @@ export const usageRecordDto = z.object({
   providerName: z.string().nullable(),
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
+  /** Translation usage (0 for other kinds). */
+  segments: z.number().int(),
+  characters: z.number().int(),
+  words: z.number().int(),
   durationMs: z.number().int().nullable(),
   ttftMs: z.number().int().nullable(),
   queueWaitMs: z.number().int().nullable(),

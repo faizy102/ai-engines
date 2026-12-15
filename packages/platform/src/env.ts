@@ -42,6 +42,28 @@ export const baseEnvSchema = z.object({
   HOST_INFERENCE_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(1),
   INFERENCE_QUEUE_MAX_SIZE: z.coerce.number().int().min(1).max(10_000).default(20),
   INFERENCE_QUEUE_MAX_WAIT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(180_000),
+
+  // XY Translate
+  /** Internal URL of the xy-translate MT service (e.g. http://translate:8000). Unset: MT engines are off. */
+  TRANSLATE_BASE_URL: optionalString,
+  TRANSLATE_API_TOKEN: optionalString,
+  /** MT calls share the host inference pool with Ollama (one CPU budget). false: separate pool of MT_CONCURRENCY. */
+  MT_USES_HOST_POOL: envBool.default(true),
+  MT_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(1),
+  /** Lines per MT service call; each call holds one scheduler slot. */
+  TRANSLATE_CHUNK_SIZE: z.coerce.number().int().min(1).max(64).default(16),
+  /** Segments per LLM translation request. */
+  TRANSLATE_LLM_BATCH_SIZE: z.coerce.number().int().min(1).max(50).default(8),
+  /** Synchronous /v1/translate limits; larger inputs go through /v1/translate/batch. */
+  TRANSLATE_SYNC_MAX_SEGMENTS: z.coerce.number().int().min(1).max(1000).default(100),
+  TRANSLATE_SYNC_MAX_CHARS: z.coerce.number().int().min(100).max(1_000_000).default(20_000),
+  TRANSLATE_JOB_MAX_SEGMENTS: z.coerce.number().int().min(1).max(50_000).default(10_000),
+  /** Segments × target languages per job. */
+  TRANSLATE_JOB_MAX_UNITS: z.coerce.number().int().min(1).max(1_000_000).default(50_000),
+  /** Allow enabling MT models whose license forbids commercial use (e.g. NLLB, CC-BY-NC). */
+  ALLOW_NON_COMMERCIAL_MT_MODELS: envBool.default(false),
+  /** Allow job callbacks to private/internal addresses (development only). */
+  ALLOW_PRIVATE_WEBHOOK_URLS: envBool.default(false),
 });
 export type BaseEnv = z.infer<typeof baseEnvSchema>;
 

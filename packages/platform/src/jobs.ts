@@ -7,6 +7,12 @@ export const QUEUES = {
   OLLAMA: 'ollama-admin',
   /** Periodic platform upkeep: health checks, cleanup, retention. */
   MAINTENANCE: 'maintenance',
+  /** XY Translate batch jobs (one BullMQ job per translation job; units live in Postgres). */
+  TRANSLATION: 'translation',
+  /** Signed job-finished callbacks, retried with backoff. */
+  TRANSLATION_WEBHOOKS: 'translation-webhooks',
+  /** Super-admin MT model installs in the translation service. */
+  TRANSLATE_ADMIN: 'translate-admin',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -21,6 +27,23 @@ export interface OllamaPullProgressData {
   status: string;
   completed: number | null;
   total: number | null;
+}
+
+export interface TranslationJobData {
+  jobId: string;
+}
+
+export interface TranslationWebhookData {
+  jobId: string;
+  /** Stable per finished state, sent as XY-Delivery. */
+  deliveryId: string;
+}
+
+export interface MtInstallJob {
+  repo: string;
+  revision?: string | null;
+  force?: boolean;
+  requestedByUserId: string;
 }
 
 export const MAINTENANCE_JOBS = {

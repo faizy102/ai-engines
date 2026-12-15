@@ -9,9 +9,12 @@
 #   gpu  : full production stack with NVIDIA-accelerated Ollama (requires nvidia-container-toolkit).
 #          docker compose --profile gpu up -d --build
 #
-# Memory budget for a 16 GB host (cpu profile): Ollama 10G, Postgres 2G, Redis 320M, API 768M,
-# worker 512M, web 512M, Nginx 64M ≈ 14.2G, leaving ~1.8G for the OS. Tune via .env.
-# Ollama and the databases are never published on public interfaces: ports bind to 127.0.0.1.
+# Memory budget for a 16 GB host (cpu profile): Ollama 8G, XY Translate (MT) 2.5G, Postgres 2G,
+# Redis 320M, API 768M, worker 512M, web 512M, Nginx 64M ≈ 14.7G, leaving ~1.3G for the OS.
+# Ollama and the MT service share one CPU budget: every inference/MT call takes a slot of the
+# Redis "host" pool (HOST_INFERENCE_CONCURRENCY), interactive requests first. Tune via .env.
+# Ollama, the MT service and the databases are never published on public interfaces: ports
+# bind to 127.0.0.1.
 
 name: xy-ai
 
@@ -46,6 +49,19 @@ x-app-env: &app-env
   INFERENCE_QUEUE_MAX_WAIT_MS: ${INFERENCE_QUEUE_MAX_WAIT_MS:-180000}
   RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-10}
   RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-120}
+  # XY Translate
+  TRANSLATE_BASE_URL: ${TRANSLATE_BASE_URL:-http://translate:8000}
+  TRANSLATE_API_TOKEN: ${TRANSLATE_API_TOKEN:-}
+  MT_USES_HOST_POOL: ${MT_USES_HOST_POOL:-true}
+  MT_CONCURRENCY: ${MT_CONCURRENCY:-1}
+  TRANSLATE_CHUNK_SIZE: ${TRANSLATE_CHUNK_SIZE:-16}
+  TRANSLATE_LLM_BATCH_SIZE: ${TRANSLATE_LLM_BATCH_SIZE:-8}
+  TRANSLATE_SYNC_MAX_SEGMENTS: ${TRANSLATE_SYNC_MAX_SEGMENTS:-100}
+  TRANSLATE_SYNC_MAX_CHARS: ${TRANSLATE_SYNC_MAX_CHARS:-20000}
+  TRANSLATE_JOB_MAX_SEGMENTS: ${TRANSLATE_JOB_MAX_SEGMENTS:-10000}
+  TRANSLATE_JOB_MAX_UNITS: ${TRANSLATE_JOB_MAX_UNITS:-50000}
+  ALLOW_NON_COMMERCIAL_MT_MODELS: ${ALLOW_NON_COMMERCIAL_MT_MODELS:-false}
+  ALLOW_PRIVATE_WEBHOOK_URLS: ${ALLOW_PRIVATE_WEBHOOK_URLS:-false}
 
 x-ollama-env: &ollama-env
   OLLAMA_HOST: 0.0.0.0:11434
@@ -134,8 +150,39 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${OLLAMA_MEMORY_LIMIT:-10g}
+          memory: ${OLLAMA_MEMORY_LIMIT:-8g}
           cpus: ${OLLAMA_CPUS:-3.5}
+
+  # XY Translate MT service (CTranslate2, INT8 on CPU). Internal only: no public port.
+  translate:
+    build:
+      context: services/translate
+      dockerfile: Dockerfile
+    image: xy-ai-translate
+    profiles: [dev, cpu, gpu]
+    restart: unless-stopped
+    environment:
+      MT_MODELS_DIR: /models
+      MT_API_TOKEN: ${TRANSLATE_API_TOKEN:-}
+      MT_MAX_LOADED_MODELS: ${MT_MAX_LOADED_MODELS:-2}
+      MT_IDLE_UNLOAD_SECONDS: ${MT_IDLE_UNLOAD_SECONDS:-900}
+      MT_INTRA_THREADS: ${MT_INTRA_THREADS:-3}
+      MT_INTER_THREADS: ${MT_INTER_THREADS:-1}
+      MT_MAX_BATCH_SIZE: ${MT_MAX_BATCH_SIZE:-16}
+      MT_BEAM_SIZE: ${MT_BEAM_SIZE:-2}
+      MT_MAX_CONCURRENT_REQUESTS: ${MT_MAX_CONCURRENT_REQUESTS:-2}
+      MT_ALLOW_NON_COMMERCIAL: ${ALLOW_NON_COMMERCIAL_MT_MODELS:-false}
+      HF_TOKEN: ${HF_TOKEN:-}
+      LOG_LEVEL: ${MT_LOG_LEVEL:-info}
+    volumes:
+      - translate-models:/models
+    ports:
+      - 127.0.0.1:${TRANSLATE_PORT:-8100}:8000
+    deploy:
+      resources:
+        limits:
+          memory: ${TRANSLATE_MEMORY_LIMIT:-2560m}
+          cpus: ${TRANSLATE_CPUS:-3}
 
   ollama-gpu:
     image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
@@ -270,3 +317,4 @@ volumes:
   pgdata:
   redisdata:
   ollama:
+  translate-models:

@@ -21,6 +21,9 @@ import { monitoringRoutes } from './modules/monitoring';
 import { openAiRoutes } from './modules/openai';
 import { organizationRoutes } from './modules/organizations';
 import { providerRoutes } from './modules/providers';
+import { translateRoutes } from './modules/translate';
+import { translationAdminRoutes } from './modules/translation-admin';
+import { translationResourceRoutes } from './modules/translation-resources';
 import { usageRoutes } from './modules/usage';
 import { authPlugin } from './plugins/auth';
 import { registerErrorHandling } from './plugins/errors';
@@ -115,6 +118,9 @@ export async function buildApp(deps: AppDeps, options: BuildOptions = {}): Promi
       await v1.register(usageRoutes);
       await v1.register(monitoringRoutes);
       await v1.register(openAiRoutes);
+      await v1.register(translateRoutes);
+      await v1.register(translationAdminRoutes);
+      await v1.register(translationResourceRoutes);
     },
     { prefix: '/v1' },
   );

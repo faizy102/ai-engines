@@ -30,6 +30,7 @@
     "@xy/permissions": "workspace:*",
     "@xy/platform": "workspace:*",
     "@xy/shared": "workspace:*",
+    "@xy/translation": "workspace:*",
     "bullmq": "^6.7.14",
     "dotenv": "^18.0.10",
     "fastify": "^5.12.9",
