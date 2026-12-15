@@ -491,6 +491,21 @@ export function restore(output: string, p: Protected): RestoreResult {
   const leftovers = pieces.filter((x): x is string => typeof x === 'string').join(' ');
   if (SENTINEL_FRAGMENT_RE.test(leftovers)) issues.push(err('TAG_CORRUPTED', 'The translation contains a damaged placeholder'));
 
+  // A pair that wrapped words in the source must not come back empty ("<b></b>"): the engine
+  // moved the formatted words out of it, and the formatting would land on nothing.
+  for (const open of p.spans) {
+    if (open.pair === undefined || roleOf(open) !== 'open') continue;
+    const close = p.spans.find((s) => s.id === open.pair);
+    if (!close) continue;
+    const ti = p.tokens.findIndex((t) => t.type === 'span' && t.span.id === open.id);
+    const tj = p.tokens.findIndex((t) => t.type === 'span' && t.span.id === close.id);
+    if (!hasContent(p.tokens.slice(ti + 1, tj).map((t) => (t.type === 'text' ? t.text : t.span)))) continue;
+    const oi = pieces.indexOf(open);
+    const oj = pieces.indexOf(close);
+    if (oi < 0 || oj < oi) continue; // already reported as missing or badly nested
+    if (!hasContent(pieces.slice(oi + 1, oj))) issues.push(err('TAG_EMPTIED', `The words inside "${open.text}" were moved out of it`, open.text));
+  }
+
   // Tidy spacing engines add inside tags: "<b> Welt </b>" → "<b>Welt</b>" when the source had none.
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
@@ -506,6 +521,17 @@ export function restore(output: string, p: Protected): RestoreResult {
 // ---------------------------------------------------------------- split fallback
 
 const HAS_LETTER = /\p{L}/u;
+
+/** Letters, or a span that carries content (anything but a bare tag). */
+function hasContent(items: ReadonlyArray<string | Span>): boolean {
+  return items.some((x) => (typeof x === 'string' ? HAS_LETTER.test(x) : x.kind !== 'tag_open' && x.kind !== 'tag_close'));
+}
+
+/** Engines end a fragment like a sentence ("Hello" → "Guten Tag."): drop a full stop the source run did not have. */
+function fitRun(source: string, translated: string): string {
+  if (/[.\u3002!?\uff01\uff1f:;,]$/.test(source)) return translated;
+  return translated.replace(/(?<!\.)[.\u3002]$/, '');
+}
 
 export interface SplitPlan {
   /** Text runs to translate (trimmed). */
@@ -538,7 +564,7 @@ export function splitRuns(p: Protected): SplitPlan {
   return {
     runs,
     assemble: (translated) =>
-      parts.map((x) => (typeof x === 'string' ? x : `${x.lead}${translated[x.run] ?? ''}${x.trail}`)).join(''),
+      parts.map((x) => (typeof x === 'string' ? x : `${x.lead}${fitRun(runs[x.run]!, translated[x.run] ?? '')}${x.trail}`)).join(''),
   };
 }
 

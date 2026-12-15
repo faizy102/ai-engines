@@ -46,6 +46,9 @@ export const glossaryEntryInput = z.object({
   target: z.string().max(300).default(''),
   do_not_translate: z.boolean().default(false),
   case_sensitive: z.boolean().default(false),
+  target_lang: languageCode
+    .optional()
+    .describe('Use the entry only for this target language (e.g. in a batch with several targets); entries for other targets are ignored'),
 });
 export type GlossaryEntryInput = z.infer<typeof glossaryEntryInput>;
 

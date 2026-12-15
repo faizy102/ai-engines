@@ -158,6 +158,8 @@ describe('segments', () => {
     expect(seg.lines[2]!.input).toBe('The third one ends it.<x1/>');
     const icu = '{count, plural, one {You have one file. It is ready to use.} other {You have # files. They are ready.}}';
     expect(splitSentences(icu, cfg({ format: 'icu' }), 'en').pieces).toEqual([icu]);
+    const cases = '{n, plural, one {One file is ready.} other {All # files are ready.}} You can close this window now.';
+    expect(splitSentences(cases, cfg({ format: 'icu' }), 'en').pieces).toEqual([cases]);
   });
 
   it('counts words in scripts without spaces', () => {

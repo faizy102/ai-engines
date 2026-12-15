@@ -77,7 +77,9 @@ export function splitSentences(line: string, config: ProtectConfig, locale: stri
     }
     const start = masked.length;
     masked += 'X'.repeat(t.span.text.length);
-    blocked.push([start, masked.length]);
+    const icu = t.span.kind === 'icu_open' || t.span.kind === 'icu_close';
+    // ICU spans block their edges too: between "}" and " other {" the depth is briefly 0.
+    blocked.push(icu ? [start - 1, masked.length + 1] : [start, masked.length]);
     if (t.span.kind === 'icu_open' && icuDepth++ === 0) icuStart = start;
     else if (t.span.kind === 'icu_close' && icuDepth > 0 && --icuDepth === 0) blocked.push([icuStart, masked.length]);
   }

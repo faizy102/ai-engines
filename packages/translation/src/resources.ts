@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { InferenceError } from '@xy/ai-core';
 import { Prisma, type Database, type TmOrigin } from '@xy/database';
 import type { GlossaryEntryInput } from '@xy/shared';
-import type { NormalizedLanguage } from './languages';
+import { tryNormalizeLanguage, type NormalizedLanguage } from './languages';
 import type { GlossaryTermSpec } from './protect';
 
 // ---------------------------------------------------------------- glossary
@@ -29,9 +29,17 @@ export async function loadGlossary(
     }
   }
   for (const t of input.inline ?? []) {
+    if (t.target_lang && !forTarget(t.target_lang, input.target)) continue;
     terms.set(t.source, { source: t.source, target: t.do_not_translate ? t.source : t.target, doNotTranslate: t.do_not_translate, caseSensitive: t.case_sensitive });
   }
   return [...terms.values()].filter((t) => t.doNotTranslate || t.target.trim().length > 0);
+}
+
+/** "de" applies to every German target; "pt-BR" only to pt-BR. */
+function forTarget(code: string, target: NormalizedLanguage): boolean {
+  const lang = tryNormalizeLanguage(code);
+  if (!lang) return false;
+  return lang.code === target.code || (lang.code === lang.language && lang.language === target.language);
 }
 
 // ---------------------------------------------------------------- translation memory
