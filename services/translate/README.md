@@ -68,6 +68,20 @@ curl -s localhost:8000/v1/translate -H 'content-type: application/json' -d '{
   "segments": ["Hello world!", "", "How are you?"]}'
 ```
 
+Segment handling (plain text only, no markup parsing):
+
+- Empty and whitespace-only segments are returned unchanged and never reach the model.
+- Leading and trailing whitespace is copied to the output unchanged.
+- Line breaks inside a segment (`\n`, `\r\n`, `\u2028` and the other `str.splitlines()`
+  breaks) are kept. Each non-blank line is translated on its own, so a sentence split across
+  lines is translated as two pieces. A request may hold at most
+  `4 x MT_MAX_SEGMENTS_PER_REQUEST` non-blank lines (413 otherwise).
+- Segments longer than `MT_MAX_INPUT_TOKENS` are cut at that many tokens and flagged
+  `truncated: true`. The rest of the segment is not translated.
+- `score` is the CTranslate2 hypothesis score: the mean log-probability per output token
+  (closer to 0 is more confident). For a multi-line segment it is the mean over its lines,
+  weighted by output tokens.
+
 ## Installing a model
 
 Over HTTP (runs in the background; poll `GET /v1/models/{id}` for `status`/`progress`):

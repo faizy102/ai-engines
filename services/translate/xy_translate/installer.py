@@ -239,6 +239,10 @@ class InstallJob:
     def set_progress(self, phase: str, completed: int | None = None, total: int | None = None) -> None:
         self.progress = {"phase": phase, "completed": completed, "total": total}
 
+    @property
+    def progress_phase(self) -> str | None:
+        return (self.progress or {}).get("phase")
+
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 Worker = Callable[[InstallJob, Settings, ProgressCallback], dict[str, Any]]
@@ -417,10 +421,14 @@ class InstallManager:
             cleanup_stale(self.settings.models_dir)
 
             def on_event(event: dict[str, Any]) -> None:
-                if event.get("event") == "progress":
-                    job.set_progress(event.get("phase", "?"), event.get("completed"), event.get("total"))
+                if event.get("event") != "progress":
+                    return
+                phase = event.get("phase", "?")
+                if phase == "converting" and job.progress_phase != "converting":
+                    # Checked here, not before the download: models may be loaded while it runs.
+                    self._make_room(job)
+                job.set_progress(phase, event.get("completed"), event.get("total"))
 
-            self._make_room(job)
             result = self.worker(job, self.settings, on_event)
             tmp_dir = Path(result["tmp_dir"])
             job.set_progress("finalizing")

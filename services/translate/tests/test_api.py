@@ -54,6 +54,35 @@ def test_translate_order_length_and_whitespace(make_client, models_dir) -> None:
     assert set(body["timings"]) == {"load_ms", "translate_ms"}
 
 
+def test_translate_keeps_line_breaks(make_client, models_dir) -> None:
+    write_model(models_dir, "stub-a")
+    c = make_client()
+    segs = ["Line one.\nLine two.", "  a\r\n\r\n\tb c  \n", "x\u2028y", "\n \n"]
+    r = _translate(c, segments=segs, num_hypotheses=2)
+    assert r.status_code == 200, r.text
+    ts = r.json()["translations"]
+    assert [t["text"] for t in ts] == [
+        "[de] LINE ONE.\n[de] LINE TWO.",
+        "  [de] A\r\n\r\n\t[de] B C  \n",
+        "[de] X\u2028[de] Y",
+        "\n \n",
+    ]
+    assert ts[0]["alternatives"] == ["[de] LINE ONE. (alt 1)\n[de] LINE TWO. (alt 1)"]
+    assert ts[3] == {"text": "\n \n", "alternatives": [], "score": None, "truncated": False}
+    assert StubAdapter.calls[0]["batch"] == ["Line one.", "Line two.", "a", "b c", "x", "y"]
+
+
+def test_translate_limits_total_lines(make_client, models_dir) -> None:
+    write_model(models_dir, "stub-a")
+    c = make_client(max_segments_per_request=2)
+    r = _translate(c, segments=["a\nb\nc\nd", "e\nf\ng\nh"])
+    assert r.status_code == 200, r.text
+    r = _translate(c, segments=["a\nb\nc\nd\ne"] * 2)
+    assert r.status_code == 413
+    assert r.json()["error"]["code"] == "TOO_MANY_SEGMENTS"
+    assert StubAdapter.loads == 1
+
+
 def test_translate_all_empty_does_not_load(make_client, models_dir) -> None:
     write_model(models_dir, "stub-a")
     c = make_client()
@@ -397,11 +426,16 @@ def test_install_unloads_idle_models_when_memory_is_tight(make_client, models_di
 
     write_model(models_dir, "stub-a")
     c = make_client()
-    c.post("/v1/models/stub-a/load")
+    c.worker.gate.clear()
     monkeypatch.setattr(inst, "cgroup_memory", lambda: {"memory_limit_bytes": 3 * 2**30, "memory_usage_bytes": 0})
     monkeypatch.setattr(inst, "cgroup_anon_bytes", lambda: int(2.5 * 2**30))  # 0.5 GiB free < ~800 MB needed
     r = c.post("/v1/models/install", json={"repo": "Helsinki-NLP/opus-mt-en-de"})
     assert r.status_code == 202
+    assert c.worker.started.wait(5)
+    # loaded while the download runs: still unloaded once conversion starts
+    assert c.post("/v1/models/stub-a/load").status_code == 200
+    assert c.get("/v1/models/stub-a").json()["loaded"] is True
+    c.worker.gate.set()
     assert _wait(lambda: c.service.installs.current is None)
     assert c.get("/v1/models/stub-a").json()["loaded"] is False
     assert c.get("/v1/models/opus-mt-en-de").json()["status"] == "installed"

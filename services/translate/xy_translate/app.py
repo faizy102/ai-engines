@@ -26,11 +26,14 @@ from .config import Settings, apply_process_env
 from .installer import InstallError, InstallManager, cleanup_stale_if_idle
 from .metrics import Counters, ProcessMetrics, cgroup_memory
 from .registry import ModelNotFoundError, Registry, is_valid_model_id, iso
+from .segments import assemble, split_segments
 
 log = logging.getLogger("xy_translate")
 T = TypeVar("T")
 
 MAX_DETECT_TEXTS = 1000
+# Line breaks split a segment into separately translated lines; this bounds the work per request.
+LINES_PER_SEGMENT = 4
 
 
 class ApiError(Exception):
@@ -366,16 +369,23 @@ def create_app(settings: Settings | None = None, service: Service | None = None)
             max_input_tokens=settings.max_input_tokens,
             max_batch_size=settings.max_batch_size,
         )
-        work = [i for i, s in enumerate(segments) if s.strip()]
-        cores = [segments[i].strip() for i in work]
+        units, layouts = split_segments(segments)
+        max_units = settings.max_segments_per_request * LINES_PER_SEGMENT
+        if len(units) > max_units:
+            raise ApiError(
+                413,
+                "TOO_MANY_SEGMENTS",
+                f"the segments contain {len(units)} non-blank lines; the limit is {max_units} "
+                f"({LINES_PER_SEGMENT} x MT_MAX_SEGMENTS_PER_REQUEST)",
+            )
         load_ms = translate_ms = 0.0
         results = []
-        if work:
+        if units:
 
             def run() -> tuple[list[Any], float, float]:
                 with svc.registry.use(model_id) as (adapter, lms):
                     t0 = time.perf_counter()
-                    out = adapter.translate(cores, source, target, options)
+                    out = adapter.translate(units, source, target, options)
                     return out, lms, (time.perf_counter() - t0) * 1000.0
 
             try:
@@ -386,27 +396,11 @@ def create_app(settings: Settings | None = None, service: Service | None = None)
                 raise ApiError(400, exc.code, str(exc)) from exc
             svc.counters.record_translate_ms(translate_ms)
 
-        by_index = dict(zip(work, results, strict=True))
-        translations = []
-        input_tokens = output_tokens = 0
-        for i, seg in enumerate(segments):
-            r = by_index.get(i)
-            if r is None:
-                translations.append({"text": seg, "alternatives": [], "score": None, "truncated": False})
-                continue
-            stripped_left = seg.lstrip()
-            lead = seg[: len(seg) - len(stripped_left)]
-            trail = stripped_left[len(stripped_left.rstrip()) :]
-            translations.append(
-                {
-                    "text": lead + r.text + trail,
-                    "alternatives": [lead + a + trail for a in r.alternatives],
-                    "score": r.score,
-                    "truncated": r.truncated,
-                }
-            )
-            input_tokens += r.input_tokens
-            output_tokens += r.output_tokens
+        if len(results) != len(units):
+            raise RuntimeError(f"adapter returned {len(results)} results for {len(units)} inputs")
+        translations = [assemble(seg, layout, results) for seg, layout in zip(segments, layouts, strict=True)]
+        input_tokens = sum(r.input_tokens for r in results)
+        output_tokens = sum(r.output_tokens for r in results)
         return {
             "model": model_id,
             "revision": meta.get("revision"),

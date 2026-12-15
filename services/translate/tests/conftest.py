@@ -136,6 +136,7 @@ class FakeWorker:
         assert self.gate.wait(10)
         if self.fail:
             raise RuntimeError(self.fail)
+        on_event({"event": "progress", "phase": "converting", "completed": None, "total": None})
         tmp = settings.models_dir / f".tmp-{job.model_id}-test"
         write_model(settings.models_dir, tmp.name, family="stub", repo=job.repo)
         meta = json.loads((tmp / "meta.json").read_text())
