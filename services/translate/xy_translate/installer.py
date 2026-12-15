@@ -274,10 +274,6 @@ def cleanup_stale_if_idle(models_dir: Path) -> list[str]:
         _unlock(fd)
 
 
-def hf_repo_cache_dir(settings: Settings, repo: str) -> Path:
-    return settings.hf_home / "hub" / ("models--" + repo.replace("/", "--"))
-
-
 class InstallManager:
     """Runs one install at a time (also across processes, via a lock file)."""
 
@@ -443,6 +439,11 @@ class InstallManager:
 # --- worker (parent side) ------------------------------------------------------------------
 
 
+def _remove_tmp(tmp_dir: Path) -> None:
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    shutil.rmtree(tmp_dir.with_name(tmp_dir.name + "-download"), ignore_errors=True)
+
+
 def run_worker_subprocess(job: InstallJob, settings: Settings, on_event: ProgressCallback) -> dict[str, Any]:
     """Run download+conversion in a child process and stream its progress events."""
     res = job.resolution
@@ -497,11 +498,11 @@ def run_worker_subprocess(job: InstallJob, settings: Settings, on_event: Progres
     except BaseException:
         proc.kill()
         proc.wait()
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        _remove_tmp(tmp_dir)
         raise
     t.join(timeout=5)
     if rc != 0 or result is None:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        _remove_tmp(tmp_dir)
         if error:
             raise RuntimeError(error)
         if rc < 0:
@@ -546,20 +547,17 @@ def install_worker(spec: dict[str, Any], emit: Callable[..., None]) -> dict[str,
     repo = spec["repo"]
     total = int(spec.get("total_bytes") or 0) or None
     tmp_dir = Path(spec["tmp_dir"])
-    cache_dir = hf_repo_cache_dir(settings, repo)
-    shutil.rmtree(cache_dir, ignore_errors=True)  # never resume from a stale partial cache
+    # Download into a private directory next to the output instead of the shared HF cache
+    # (huggingface_hub 2.x keeps a cache-wide blob store), so cleanup is a single rmtree.
+    download_dir = tmp_dir.with_name(tmp_dir.name + "-download")
+    shutil.rmtree(download_dir, ignore_errors=True)
 
     stop = threading.Event()
 
     def poll_download() -> None:
         last = -1
         while not stop.wait(1.0):
-            blobs = cache_dir / "blobs"
-            size = 0
-            if blobs.is_dir():
-                for f in blobs.iterdir():
-                    with contextlib.suppress(OSError):
-                        size += f.stat().st_size
+            size = _dir_size(download_dir) if download_dir.is_dir() else 0
             if size != last:
                 last = size
                 emit(event="progress", phase="downloading", completed=min(size, total) if total else size, total=total)
@@ -578,6 +576,7 @@ def install_worker(spec: dict[str, Any], emit: Callable[..., None]) -> dict[str,
                     revision=spec["revision"],
                     allow_patterns=spec["files"],
                     token=settings.hf_token,
+                    local_dir=str(download_dir),
                 )
             )
         finally:
@@ -605,7 +604,7 @@ def install_worker(spec: dict[str, Any], emit: Callable[..., None]) -> dict[str,
         tok_dir.mkdir(parents=True, exist_ok=True)
         for f in snapshot.iterdir():
             if f.is_file() and (f.name in AUX_FILES or f.name.endswith(".spm")):
-                shutil.copyfile(f, tok_dir / f.name)  # follows the cache symlink
+                shutil.copyfile(f, tok_dir / f.name)
 
         from .adapters import ADAPTERS
 
@@ -647,8 +646,7 @@ def install_worker(spec: dict[str, Any], emit: Callable[..., None]) -> dict[str,
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
     finally:
-        shutil.rmtree(cache_dir, ignore_errors=True)
-        shutil.rmtree(settings.hf_home / "hub" / ".locks" / cache_dir.name, ignore_errors=True)
+        shutil.rmtree(download_dir, ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:

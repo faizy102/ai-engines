@@ -21,7 +21,12 @@ Last updated: 2026-12-15. Scope: Phase 1 (see [ROADMAP.md](ROADMAP.md)).
 | Worker | Health checks and catalog sync, Ollama pulls, cleanup, retention, heartbeat | n/a | Manual (ran against local stack) |
 | Benchmark | `pnpm benchmark` / `dist/cli/benchmark.js` | n/a | Ran locally and inside the API container |
 | Seed data | `[DEV]` organization and users, `is_seed_data` flag, refuses in production | n/a | n/a |
-| Docs | API, architecture (incl. compatibility check), database (ERD), security, deployment, roadmap, translation design | n/a | n/a |
+| XY Translate: MT service | `services/translate` (FastAPI, CTranslate2 INT8 on CPU): OPUS-MT, M2M100, NLLB adapters; install from Hugging Face with license checks; detection; metrics | n/a | pytest (adapters, API, installer rules, languages) |
+| XY Translate: API | `/v1/translate`, `/v1/translate/batch`, `/v1/jobs/*` (results, SSE events, cancel, retry), `/v1/languages`, `/v1/detect`, `/v1/ai/translate`, `/v1/ai/post-edit`, `/v1/ai/proofread`, `/v1/ai/qa`, `/v1/ai/terminology`; tag protection; routing and fallback; cache; TM; glossaries; webhooks; usage | Translation Engines module | Unit (protect, QA, chrF against sacreBLEU, webhooks, imports) + integration with a fake MT service and fake Ollama |
+| XY Translate: management | MT model registry (install, license gate, enable, load/unload, sync), language-pair routes, LLM languages, org settings, glossaries, TM, stats | Models, routes, settings, glossaries, TM, jobs, playground | Integration |
+| XY Translate: worker | Translation jobs (chunked, cancellable, retries, partial recovery), webhook delivery, model installs, cache and job retention cleanup, stalled-job recovery | n/a | Integration (jobs, callbacks, retry, cancel) |
+| Translate benchmark | `pnpm benchmark:translate`: segments/s, words/min, chars/s, latency, tag and terminology accuracy, chrF, CPU and memory; COMET input and a blind human-evaluation sheet | n/a | Manual |
+| Docs | API, architecture (incl. compatibility check), database (ERD), security, deployment, roadmap, translation | n/a | n/a |
 
 ### Verification run (2026-12-14, local macOS + Docker)
 
