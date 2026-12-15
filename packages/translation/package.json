@@ -1,0 +1,23 @@
+{
+  "name": "@xy/translation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@xy/ai-core": "workspace:*",
+    "@xy/authentication": "workspace:*",
+    "@xy/database": "workspace:*",
+    "@xy/platform": "workspace:*",
+    "@xy/shared": "workspace:*",
+    "bullmq": "^6.7.14",
+    "ioredis": "^5.11.1",
+    "zod": "^4.6.7"
+  }
+}

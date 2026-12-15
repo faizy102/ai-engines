@@ -81,8 +81,15 @@ export const GENERATION_STATUS_LABELS: Record<GenerationStatus, string> = {
 
 export const TERMINAL_GENERATION_STATUSES: readonly GenerationStatus[] = ['COMPLETED', 'FAILED', 'CANCELLED'];
 
-export const USAGE_KINDS = ['CHAT', 'EMBEDDING'] as const;
+export const USAGE_KINDS = ['CHAT', 'EMBEDDING', 'TRANSLATION', 'AI_TRANSLATION'] as const;
 export type UsageKind = (typeof USAGE_KINDS)[number];
+
+export const USAGE_KIND_LABELS: Record<UsageKind, string> = {
+  CHAT: 'Chat',
+  EMBEDDING: 'Embeddings',
+  TRANSLATION: 'Machine translation',
+  AI_TRANSLATION: 'AI translation',
+};
 
 export const USAGE_STATUSES = ['SUCCEEDED', 'FAILED', 'CANCELLED'] as const;
 export type UsageStatus = (typeof USAGE_STATUSES)[number];
@@ -90,14 +97,58 @@ export type UsageStatus = (typeof USAGE_STATUSES)[number];
 export const REQUEST_SOURCES = ['DASHBOARD', 'API'] as const;
 export type RequestSource = (typeof REQUEST_SOURCES)[number];
 
-export const API_KEY_SCOPES = ['chat', 'embeddings', 'models:read'] as const;
+export const API_KEY_SCOPES = ['chat', 'embeddings', 'models:read', 'translate', 'ai_translate'] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
 export const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, string> = {
   chat: 'Chat completions',
   embeddings: 'Embeddings',
   'models:read': 'List models',
+  translate: 'Machine translation (MT)',
+  ai_translate: 'AI translation, post-editing, proofreading and QA',
 };
+
+// ---------------------------------------------------------------------------
+// XY Translate
+// ---------------------------------------------------------------------------
+
+export const TRANSLATION_ENGINE_TYPES = ['MT', 'LLM'] as const;
+export type TranslationEngineType = (typeof TRANSLATION_ENGINE_TYPES)[number];
+
+/** Engine choice in requests: a specific engine type, or `auto` (routes, then settings). */
+export const ENGINE_CHOICES = ['mt', 'llm', 'auto'] as const;
+export type EngineChoice = (typeof ENGINE_CHOICES)[number];
+
+export const MT_MODEL_STATUSES = ['INSTALLING', 'INSTALLED', 'FAILED', 'MISSING'] as const;
+export type MtModelStatus = (typeof MT_MODEL_STATUSES)[number];
+
+/** Model families with an adapter. CTranslate2 families run in the xy-translate service. */
+export const MT_FAMILIES = ['M2M100', 'OPUS_MT', 'NLLB', 'TRANSLATEGEMMA'] as const;
+export type MtFamily = (typeof MT_FAMILIES)[number];
+
+export const MT_FAMILY_LABELS: Record<string, string> = {
+  M2M100: 'M2M100',
+  OPUS_MT: 'OPUS-MT',
+  NLLB: 'NLLB-200',
+  TRANSLATEGEMMA: 'TranslateGemma',
+};
+
+export const TRANSLATION_JOB_STATUSES = ['QUEUED', 'RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
+export type TranslationJobStatus = (typeof TRANSLATION_JOB_STATUSES)[number];
+export const TERMINAL_JOB_STATUSES: readonly TranslationJobStatus[] = ['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'];
+
+export const TRANSLATION_UNIT_STATUSES = ['PENDING', 'DONE', 'FAILED', 'CANCELLED'] as const;
+export type TranslationUnitStatus = (typeof TRANSLATION_UNIT_STATUSES)[number];
+
+export const TM_ORIGINS = ['IMPORT', 'MANUAL', 'JOB'] as const;
+export type TmOrigin = (typeof TM_ORIGINS)[number];
+
+export const FORMALITIES = ['default', 'formal', 'informal'] as const;
+export type Formality = (typeof FORMALITIES)[number];
+
+/** Input formats: which kinds of markup the protection pipeline looks for. */
+export const TEXT_FORMATS = ['auto', 'text', 'html', 'xml', 'xliff', 'icu'] as const;
+export type TextFormat = (typeof TEXT_FORMATS)[number];
 
 export interface ProviderPreset {
   label: string;

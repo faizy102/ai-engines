@@ -21,6 +21,8 @@ import { InferenceError } from './errors';
 export const PRIORITY = {
   INTERACTIVE: 0,
   API: 1,
+  /** Synchronous translation requests: behind chat, ahead of background work. */
+  TRANSLATION: 2,
   BACKGROUND: 5,
 } as const;
 

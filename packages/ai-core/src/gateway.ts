@@ -3,7 +3,7 @@ import { estimateTokens, trimToContextWindow } from './context';
 import { InferenceError, isAbortError } from './errors';
 import type { ProviderHealthTracker } from './health';
 import type { InferenceScheduler, PoolSpec } from './scheduler';
-import type { ChatMessage, EmbeddingsResult, FinishReason, ProviderAdapter } from './types';
+import type { ChatMessage, EmbeddingsResult, FinishReason, ProviderAdapter, ResponseFormat } from './types';
 
 /** A concrete model on a concrete provider, ready to call. Built by the API's model router. */
 export interface InferenceTarget {
@@ -37,6 +37,9 @@ export interface GenerationParams {
   topP?: number;
   maxOutputTokens?: number;
   stop?: string[];
+  /** Overrides the model's thinking default (only sent to reasoning-capable models). */
+  reasoning?: boolean;
+  responseFormat?: ResponseFormat;
 }
 
 export interface GenerateInput {
@@ -167,8 +170,9 @@ export class InferenceGateway {
             stop: input.params?.stop,
             maxOutputTokens: maxOut,
             contextWindow: target.contextWindow,
-            reasoning: target.reasoningCapable ? (target.defaults.reasoning ?? false) : undefined,
+            reasoning: target.reasoningCapable ? (input.params?.reasoning ?? target.defaults.reasoning ?? false) : undefined,
             keepAlive: target.defaults.keepAlive,
+            responseFormat: input.params?.responseFormat,
           },
         });
         for await (const chunk of stream) {

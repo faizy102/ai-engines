@@ -9,3 +9,4 @@ export * from './schemas/api-keys';
 export * from './schemas/usage';
 export * from './schemas/monitoring';
 export * from './schemas/openai';
+export * from './schemas/translation';

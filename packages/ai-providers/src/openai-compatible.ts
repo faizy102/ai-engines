@@ -77,6 +77,16 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
       // OpenAI's newer models reject max_tokens; everyone else still expects it.
       body[this.type === 'OPENAI' ? 'max_completion_tokens' : 'max_tokens'] = params.maxOutputTokens;
     }
+    if (params.responseFormat) {
+      if (this.type === 'OPENAI' || this.type === 'OPENROUTER' || this.type === 'VLLM') {
+        body.response_format = {
+          type: 'json_schema',
+          json_schema: { name: params.responseFormat.name, schema: params.responseFormat.schema, strict: false },
+        };
+      } else if (this.type === 'DEEPSEEK') {
+        body.response_format = { type: 'json_object' };
+      }
+    }
     if (params.reasoning !== undefined) {
       if (this.type === 'VLLM') body.chat_template_kwargs = { enable_thinking: params.reasoning };
       if (this.type === 'OPENROUTER') body.reasoning = { enabled: params.reasoning };

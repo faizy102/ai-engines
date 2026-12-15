@@ -27,6 +27,17 @@ export interface ChatParams {
   contextWindow?: number;
   /** Ollama keep_alive, e.g. "10m"; "0" unloads right after the request. */
   keepAlive?: string;
+  /**
+   * Ask for JSON matching this JSON Schema where the provider supports constrained output
+   * (Ollama `format`, OpenAI-style `response_format`, Gemini `responseJsonSchema`). Callers
+   * must still validate the output: some providers only get the instruction in the prompt.
+   */
+  responseFormat?: ResponseFormat;
+}
+
+export interface ResponseFormat {
+  name: string;
+  schema: Record<string, unknown>;
 }
 
 export interface ChatRequest {

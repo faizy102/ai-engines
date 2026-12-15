@@ -67,6 +67,10 @@ export class GeminiAdapter implements ProviderAdapter {
     if (params.maxOutputTokens) generationConfig.maxOutputTokens = params.maxOutputTokens;
     if (params.stop?.length) generationConfig.stopSequences = params.stop;
     if (params.reasoning) generationConfig.thinkingConfig = { includeThoughts: true };
+    if (params.responseFormat) {
+      generationConfig.responseMimeType = 'application/json';
+      generationConfig.responseJsonSchema = params.responseFormat.schema;
+    }
 
     const body: Record<string, unknown> = { contents, generationConfig };
     if (system) body.systemInstruction = { parts: [{ text: system }] };

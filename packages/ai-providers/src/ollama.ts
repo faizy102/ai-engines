@@ -107,6 +107,7 @@ export class OllamaAdapter implements ProviderAdapter {
     };
     if (params.keepAlive) body.keep_alive = params.keepAlive;
     if (params.reasoning !== undefined) body.think = params.reasoning;
+    if (params.responseFormat) body.format = params.responseFormat.schema;
 
     const stream = await openStream(this.config, this.label, this.url('/api/chat'), this.headers(), body, request.signal);
     try {
