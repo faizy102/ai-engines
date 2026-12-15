@@ -1,0 +1,15 @@
+[project]
+name = "xy-translate"
+version = "0.1.0"
+description = "Internal machine-translation service (FastAPI + CTranslate2)"
+requires-python = ">=3.12"
+# Exact, verified pins live in requirements.txt; torch (CPU) is installed by the Dockerfile.
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
