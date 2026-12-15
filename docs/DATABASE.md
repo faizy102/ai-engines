@@ -134,11 +134,15 @@ erDiagram
     uuid id PK
     uuid organization_id FK
     text idempotency_key "unique per org"
-    enum kind "CHAT | EMBEDDING"
+    enum kind "CHAT | EMBEDDING | TRANSLATION | AI_TRANSLATION"
     enum source "DASHBOARD | API"
     enum status "SUCCEEDED | FAILED | CANCELLED"
     int input_tokens
     int output_tokens
+    int segments "translation"
+    int characters "translation"
+    int words "translation"
+    int cached_segments "translation"
     int queue_wait_ms
     decimal estimated_cost_usd
   }
@@ -156,6 +160,38 @@ erDiagram
 ```
 
 Column lists above are abridged; the Prisma schema is authoritative.
+
+## XY Translate tables
+
+Added by the `20261215094006_xy_translate` and `20261215100500_translation_cached_segments`
+migrations. See [TRANSLATION.md](TRANSLATION.md) for how they are used.
+
+```mermaid
+erDiagram
+  organizations ||--o| translation_settings : configures
+  organizations ||--o{ translation_routes : "owns (null = platform)"
+  organizations ||--o{ glossaries : has
+  glossaries ||--o{ glossary_terms : has
+  organizations ||--o{ translation_memory : has
+  organizations ||--o{ translation_cache : has
+  organizations ||--o{ translation_jobs : has
+  translation_jobs ||--o{ translation_job_segments : has
+  translation_jobs ||--o{ translation_units : has
+  translation_job_segments ||--o{ translation_units : "one per target"
+  ai_models ||--o{ mt_models : "serves (TranslateGemma)"
+```
+
+| Table | Purpose | Notes |
+| --- | --- | --- |
+| `mt_models` | Registry of MT models: CTranslate2 models in the `translate` service, plus TranslateGemma models served by Ollama | Platform-wide (no `organization_id`). The id is the service's model id. `version` goes up when the upstream revision changes and is part of every cache key. `license`, `commercial_use` and `license_acknowledged_at/_by_id` gate enabling. `status` is `INSTALLING`, `INSTALLED`, `FAILED` or `MISSING`. |
+| `translation_routes` | Which engine and model translate a language pair | `organization_id` NULL is a platform route. `source_lang`/`target_lang` may be `*`. An exact pair beats a wildcard, and lower `priority` runs first. |
+| `translation_settings` | Per-organization defaults | Default engine, default LLM, formality, style guide, cache on/off and TTL, job retention, and the default webhook URL and encrypted secret. One row per organization. |
+| `glossaries`, `glossary_terms` | Terminology for one language pair | Each term is unique per glossary. A term can be `do_not_translate` or `case_sensitive`. `organization_id` is copied onto terms. |
+| `translation_memory` | Approved source/target pairs | Unique on `(organization_id, source_lang, target_lang, source_hash)`. `tm_source_text_trgm_idx` is a GIN `pg_trgm` index used for fuzzy matches. `origin` is `IMPORT`, `MANUAL` or `JOB`. |
+| `translation_cache` | MT output cache | One cache per organization, never shared between tenants. `key_hash` is the sha256 of the model, its version, the language pair, the beam size and the protected text. The worker removes rows past the organization's TTL. |
+| `translation_jobs` | Asynchronous batch jobs | Holds the status, unit counters, source size, options, the callback URL, the encrypted callback secret and the delivery state. `idempotency_key` is unique per organization. The `(status, updated_at)` index lets the worker find stalled jobs. |
+| `translation_job_segments` | Source segments of a job | Stores the client's `segment_id` (unique per job), its position, the text and the detected language. The text is deleted after `job_retention_days`, and `purged_at` is set on the job. |
+| `translation_units` | One segment × one target language | Status, translation, attempt count, the engine, model and version used, a cache flag, the `validation` JSON (tag check and QA issues), the error and the duration. |
 
 ## Notable design choices
 
@@ -182,7 +218,6 @@ These are designed but not created yet, so Phase 1 migrations stay minimal:
 | 2: Agents & RAG | `agents`, `agent_versions`, `knowledge_bases`, `documents`, `document_chunks` (`embedding vector(1024)`, HNSW index, `organization_id` on every chunk for vector-level tenant filtering), `ingestion_jobs` |
 | 3: Tools & integrations | `tools`, `tool_credentials` (encrypted), `tool_calls`, `webhooks`, `webhook_deliveries`, `widgets`, `widget_domains` |
 | 4: Workflows & billing | `workflows`, `workflow_runs`, `workflow_steps`, `plans`, `subscriptions`, `quotas`, `invoices` |
-| Translation | `translation_jobs`, `translation_segments`, `glossaries`, `glossary_terms`, `translation_memory` (see [TRANSLATION.md](TRANSLATION.md)) |
 
 Vector search must always filter by `organization_id` (and knowledge base) **inside** the SQL query,
 not after retrieval, so one tenant's chunks can never be ranked into another tenant's results.
