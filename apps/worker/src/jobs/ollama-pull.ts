@@ -16,16 +16,30 @@ export async function runOllamaPull(ctx: WorkerContext, job: Job<OllamaPullJob>)
   if (!provider) throw new Error('Platform Ollama provider no longer exists');
 
   const admin = new OllamaAdmin(providerConfigFromRecord(provider, ctx.runtime));
+  // Ollama reports bytes per layer (weights, template, params…), one layer after another. Summing
+  // the layers gives progress for the whole model instead of whichever layer reported last.
+  const layers = new Map<string, { completed: number; total: number }>();
+  const totals = () => {
+    let completed = 0;
+    let total = 0;
+    for (const l of layers.values()) {
+      completed += l.completed;
+      total += l.total;
+    }
+    return layers.size > 0 ? { completed, total } : { completed: null, total: null };
+  };
   let lastReport = 0;
   let last: OllamaPullProgressData = { status: 'starting', completed: null, total: null };
   for await (const p of admin.pull(job.data.model)) {
-    last = { status: p.status, completed: p.completed ?? last.completed, total: p.total ?? last.total };
+    if (p.digest && p.total) layers.set(p.digest, { completed: p.completed ?? 0, total: p.total });
+    last = { status: p.status, ...totals() };
     if (Date.now() - lastReport > 1_000) {
       lastReport = Date.now();
       await job.updateProgress(last);
     }
   }
-  await job.updateProgress({ ...last, status: 'success' });
+  const done = totals();
+  await job.updateProgress({ status: 'success', completed: done.total, total: done.total });
 
   const result = await syncProviderModels(
     db,

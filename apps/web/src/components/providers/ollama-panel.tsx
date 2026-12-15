@@ -1,7 +1,7 @@
 'use client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, Flame, Loader2, PowerOff, Trash2, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ollamaModelName, type AiModelDto, type OllamaPullJobDto, type ProviderDto } from '@xy/shared';
 import { Badge } from '@xy/ui/components/badge';
@@ -78,6 +78,19 @@ export function OllamaPanel({
     void queryClient.invalidateQueries({ queryKey: qk.ollama(org, provider.id) });
     void queryClient.invalidateQueries({ queryKey: qk.models(org) });
   };
+
+  // The worker syncs the model catalog before it marks a download completed, so when a download
+  // this panel watched finishes, reload the installed models and the server status.
+  const runningPulls = useRef(new Set<string>());
+  useEffect(() => {
+    const jobs = pulls.data ?? [];
+    const finished = jobs.some((j) => j.state === 'completed' && runningPulls.current.has(j.id));
+    runningPulls.current = new Set(jobs.filter((j) => j.state === 'active' || j.state === 'waiting').map((j) => j.id));
+    if (finished) {
+      void queryClient.invalidateQueries({ queryKey: qk.ollama(org, provider.id) });
+      void queryClient.invalidateQueries({ queryKey: qk.models(org) });
+    }
+  }, [pulls.data, queryClient, org, provider.id]);
 
   const unload = useMutation({
     mutationFn: (model: string) => api.post(`/v1/ai-providers/${provider.id}/ollama/unload`, { model }),
